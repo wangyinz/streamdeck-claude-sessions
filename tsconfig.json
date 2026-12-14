@@ -1,6 +1,7 @@
 {
 	"extends": "@tsconfig/node20/tsconfig.json",
 	"compilerOptions": {
+		"lib": ["ES2023", "DOM"],
 		"customConditions": [
 			"node"
 		],

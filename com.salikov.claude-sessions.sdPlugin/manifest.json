@@ -1,14 +1,14 @@
 {
 	"Name": "Claude Sessions",
-	"Version": "0.2.6.0",
-	"Author": "Alexander Salikov",
+	"Version": "0.3.0.0",
+	"Author": "Alexander Salikov · wangyinz fork",
 	"Actions": [
 		{
 			"Name": "Agent Session",
 			"UUID": "com.salikov.claude-sessions.slot",
 			"Icon": "imgs/actions/session/icon",
 			"PropertyInspectorPath": "ui/session.html",
-			"Tooltip": "Shows a Claude Code or Codex session. Press to open its iTerm2 tab or Codex desktop task.",
+			"Tooltip": "Customize a summary or session. Press to navigate or focus a session.",
 			"Controllers": [
 				"Keypad"
 			],
@@ -24,8 +24,8 @@
 	"Category": "Claude Sessions",
 	"CategoryIcon": "imgs/plugin/category-icon",
 	"CodePath": "bin/plugin.js",
-	"Description": "Shows Claude Code and Codex CLI sessions plus loaded Codex desktop tasks with live status. Press to open the matching iTerm2 tab or Codex task. macOS only; CLI navigation requires iTerm2.",
-	"URL": "https://github.com/SalikovAlex/streamdeck-claude-sessions",
+	"Description": "Customizable session and summary tiles for Claude Code, Codex CLI and Codex desktop on HubDeck and Stream Deck.",
+	"URL": "https://github.com/wangyinz/streamdeck-claude-sessions",
 	"Icon": "imgs/plugin/icon",
 	"SDKVersion": 3,
 	"Software": {
@@ -35,6 +35,10 @@
 		{
 			"Platform": "mac",
 			"MinimumVersion": "12"
+		},
+		{
+			"Platform": "windows",
+			"MinimumVersion": "10"
 		}
 	],
 	"Profiles": [

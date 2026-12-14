@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
+import { scanWindows } from "./windows";
 import { basename } from "node:path";
 import { promisify } from "node:util";
 import { codexReferences, readCodexThreads } from "./codex";
-import { cleanTabName, detailFromArgs, detectAgents, needsAction, parseLsof, parseProcesses, resolveTerminalTty, statusFromTab, type ItermSession, type Session } from "./sessions";
+import { visibleSessions, cleanTabName, detailFromArgs, detectAgents, needsAction, parseLsof, parseProcesses, resolveTerminalTty, statusFromTab, type ItermSession, type Session } from "./sessions";
 
 const exec = promisify(execFile);
 const pexec = (file: string, args: string[]) => exec(file, args, { timeout: 3000, maxBuffer: 8 * 1024 * 1024 });
@@ -18,6 +19,7 @@ export function createScanner(report: (message: string) => void = () => {}): () 
 
 /** Enumerate live CLI processes and task files owned by the Codex desktop app server. */
 async function scanSessions(report: (message: string) => void): Promise<Session[]> {
+	if (process.platform === "win32") return scanWindows(report);
 	const { stdout } = await pexec(PS, ["-axo", "pid=,ppid=,tty=,args="]);
 	const procs = parseProcesses(stdout);
 	const agents = detectAgents(procs);
@@ -58,7 +60,7 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 			project: cwd ? basename(cwd) : provider,
 			detail: thread?.title || detailFromArgs(proc.args, provider) || (needsAction(tab) ? "" : cleanTabName(tab?.name)),
 			// The turn stays in progress while Codex waits on a prompt; the terminal title shows it is your turn.
-			status: needsAction(tab) ? "waiting" : thread?.status ?? statusFromTab(tab, provider), threadId: thread?.id,
+			status: needsAction(tab) ? "waiting" : thread?.status ?? statusFromTab(tab, provider), threadId: thread?.id, activityMs: thread?.activityMs,
 		});
 	}
 	const desktopIds = new Set(cliThreadIds);
@@ -70,12 +72,11 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 			sessions.push({
 				id: `codex:desktop:${thread.id}`, provider: "codex", source: "desktop", pid: agent.proc.pid,
 				tty: "", cwd: thread.cwd, project: basename(thread.cwd) || "codex", detail: thread.title,
-				status: thread.status ?? "idle", threadId: thread.id,
+				status: thread.status ?? "idle", threadId: thread.id, activityMs: thread.activityMs, unread: thread.unread,
 			});
 		}
 	}
-	sessions.sort((a, b) => a.project.localeCompare(b.project) || a.provider.localeCompare(b.provider) || a.pid - b.pid || a.id.localeCompare(b.id));
-	return sessions;
+	return visibleSessions(sessions);
 }
 
 /** Map of iTerm2 session tty -> { tab name, is-processing } for every open session. */

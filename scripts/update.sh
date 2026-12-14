@@ -5,7 +5,7 @@
 set -euo pipefail
 
 UUID="com.salikov.claude-sessions"
-REPO="SalikovAlex/streamdeck-claude-sessions"
+REPO="wangyinz/streamdeck-claude-sessions"
 
 if [[ "${1:-}" == "--release" ]]; then
 	command -v gh >/dev/null || { echo "gh CLI is required for --release" >&2; exit 1; }

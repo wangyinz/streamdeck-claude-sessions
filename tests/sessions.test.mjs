@@ -51,9 +51,9 @@ test("provider-specific labels do not confuse Codex -c config with Claude contin
 	assert.equal(s.detailFromArgs("codex resume --last", "codex"), "");
 });
 
-test("Claude tab status remains intact; Codex does not inherit a stale Claude waiting glyph", () => {
+test("Claude ready glyph alone does not imply a prompt; Codex ignores it", () => {
 	assert.equal(s.statusFromTab({ name: "⠋ Working", processing: false }, "claude"), "working");
-	assert.equal(s.statusFromTab({ name: "✳ Ready", processing: true }, "claude"), "waiting");
+	assert.equal(s.statusFromTab({ name: "✳ Ready", processing: true }, "claude"), "done");
 	assert.equal(s.statusFromTab({ name: "✳ Old title", processing: false }, "codex"), "idle");
 	assert.equal(s.statusFromTab({ name: "Codex", processing: true }, "codex"), "working");
 	assert.equal(s.statusFromTab(undefined, "codex"), "idle");

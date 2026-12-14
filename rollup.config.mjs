@@ -46,4 +46,8 @@ const config = {
 	]
 };
 
-export default config;
+export default [config, {
+	input: "src/inspector.ts",
+	output: { file: `${sdPlugin}/ui/inspector.js`, format: "iife" },
+	plugins: [typescript(), !isWatching && terser()],
+}];

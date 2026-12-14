@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 
-export type SessionStatus = "working" | "waiting" | "idle";
+export type SessionStatus = "working" | "waiting" | "done" | "idle";
 export type Provider = "claude" | "codex";
 export type Session = {
 	id: string;
@@ -13,7 +13,19 @@ export type Session = {
 	detail: string;
 	status: SessionStatus;
 	threadId?: string;
+	windowPid?: number;
+	activityMs?: number;
+	unread?: boolean;
 };
+/** Loaded does not necessarily mean active: Codex can reopen months-old writers on startup. */
+export function visibleSessions(sessions: Session[], now = Date.now()): Session[] {
+	const priority = { waiting: 0, working: 1, done: 2, idle: 3 };
+	return sessions.filter(s => s.source !== "desktop" || s.status === "working" || s.status === "waiting" || s.unread ||
+		!s.activityMs || now - s.activityMs < 24 * 60 * 60 * 1000)
+		.sort((a, b) => priority[a.status] - priority[b.status] || (b.activityMs ?? 0) - (a.activityMs ?? 0)
+			|| a.project.localeCompare(b.project) || a.provider.localeCompare(b.provider) || a.pid - b.pid || a.id.localeCompare(b.id));
+}
+
 export type Proc = { pid: number; ppid: number; tty: string; args: string };
 export type ItermSession = { name: string; processing: boolean };
 export type AgentProcess = { proc: Proc; provider: Provider; source: "cli" | "desktop" };
@@ -58,11 +70,12 @@ function agentProcess(proc: Proc): AgentProcess | undefined {
 	if (executable === "node" || executable === "bun") {
 		const script = argv.shift() ?? "";
 		if (/(?:^|\/)@openai\/codex\/bin\/codex\.js$/.test(script) || /(?:^|\/)codex(?:\.js)?$/.test(script)) executable = "codex";
+		else if (/(?:^|\/)@anthropic-ai\/claude-code\/cli\.js$/.test(script)) executable = "claude";
 		else return;
 	}
 	if (executable === "claude") {
 		// Helpers such as the Chrome native-messaging host run without a terminal.
-		if (!hasTty(proc.tty) || argv.includes("--chrome-native-host")) return;
+		if (!hasTty(proc.tty) || argv.some(a => ["--chrome-native-host", "-p", "--print", "--version", "-v", "--help", "-h"].includes(a))) return;
 		return { proc, provider: "claude", source: "cli" };
 	}
 	if (executable !== "codex" || !hasTty(proc.tty)) return;
@@ -127,7 +140,7 @@ export function cleanTabName(name: string | undefined): string {
 
 /** Codex CLI titles the terminal "[ ! ] Action Required" (blinking with "[ . ]") while an approval or question waits. */
 export function needsAction(iterm: ItermSession | undefined): boolean {
-	return /\bAction Required\b/i.test(iterm?.name ?? "");
+	return /^(?:\[\s*[!.]\s*\]\s*)?(?:Action Required|Approval Required|Waiting for (?:approval|input))\b/i.test(iterm?.name.trimStart() ?? "");
 }
 
 export function statusFromTab(iterm: ItermSession | undefined, provider: Provider): SessionStatus {
@@ -135,7 +148,8 @@ export function statusFromTab(iterm: ItermSession | undefined, provider: Provide
 	if (needsAction(iterm)) return "waiting";
 	const glyph = iterm.name.trimStart().codePointAt(0) ?? 0;
 	if (glyph >= 0x2800 && glyph <= 0x28ff) return "working";
-	if (provider === "claude" && glyph === 0x2733) return "waiting";
+	// Claude also uses this glyph when simply ready after finishing a turn.
+	if (provider === "claude" && glyph === 0x2733) return "done";
 	return iterm.processing ? "working" : "idle";
 }
 

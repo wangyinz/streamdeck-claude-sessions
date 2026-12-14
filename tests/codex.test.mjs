@@ -24,10 +24,10 @@ test("Codex lifecycle state ignores user content and tool output", () => {
 		{ type: "event_msg", payload: { type: "task_started" } },
 		{ type: "event_msg", payload: { type: "task_complete" } },
 		{ type: "response_item", payload: { type: "function_call_output", output: "task_started" } },
-	]), "waiting");
+	]), "done");
 	assert.equal(c.rolloutStatus([{ type: "response_item", payload: { type: "message", role: "user", content: "task_complete" } }]), undefined);
 	assert.equal(c.turnStatus("inProgress"), "working");
-	assert.equal(c.turnStatus("interrupted"), "waiting");
+	assert.equal(c.turnStatus("interrupted"), "idle");
 	assert.equal(c.turnStatus("unknown"), undefined);
 });
 
@@ -52,7 +52,7 @@ test("legacy rollout fallback tolerates truncated writes and filters subagents",
 	]) + '{"type":');
 	await writeFile(child, jsonl([{ type: "session_meta", payload: { id: other, cwd: "/tmp/project", source: { subagent: "guardian" } } }]));
 	const result = await c.readCodexThreads(c.codexReferences([rollout, child]));
-	assert.deepEqual([...result.values()], [{ id, cwd: "/tmp/project", title: "", status: "waiting" }]);
+	assert.deepEqual([...result.values()], [{ id, cwd: "/tmp/project", title: "", status: "done" }]);
 });
 
 test("read-only SQLite uses latest turn, excludes archived tasks and preserves database", { skip: process.platform !== "darwin" }, async (t) => {
@@ -101,7 +101,7 @@ test("finished tasks you already read, and scheduled automation tasks, are idle 
 	await mkdir(join(home, "automations", "heartbeat"), { recursive: true });
 	await writeFile(join(home, "automations", "heartbeat", "automation.toml"), `version = 1\nkind = "heartbeat"\nstatus = "ACTIVE"\ntarget_thread_id = "${third}"\n`);
 	const result = await c.readCodexThreads([{ id, home }, { id: other, home }, { id: third, home }]);
-	assert.deepEqual([id, other, third].map((key) => result.get(key)?.status), ["idle", "waiting", "idle"]);
+	assert.deepEqual([id, other, third].map((key) => result.get(key)?.status), ["idle", "done", "idle"]);
 });
 
 test("WAL databases whose -wal/-shm files were removed on close are still read without writing", { skip: process.platform !== "darwin" }, async (t) => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — HubDeck fork
+
+- Windows CLI discovery, terminal window focus and local Codex desktop tasks on Node 24.
+- Per-key summary and session roles, four configurable lines, previews and overflow paging.
+- Explicit prompts first. Completed turns no longer count as waiting. Rank by turn timestamps and omit stale desktop writers.
+- Portable packaging and macOS / Windows CI.
+
 ## 0.2.6 — 2026-11-23
 
 - Codex CLI sessions show "your turn" while Codex waits for an approval or an answer, detected from the `Action Required` terminal title, instead of "working".

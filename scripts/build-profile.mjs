@@ -10,7 +10,7 @@
  *   Profiles/<PROFILE_UUID>.sdProfile/manifest.json
  *   Profiles/<PROFILE_UUID>.sdProfile/Profiles/<PAGE_UUID upper>/manifest.json
  */
-import { execSync } from "node:child_process";
+import { strToU8, zipSync } from "fflate";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -104,22 +104,14 @@ const pageManifest = {
 	Name: "",
 };
 
-// Lay out the temp tree, then zip it into <name>.streamDeckProfile.
-const tempDir = path.join(rootDir, ".profile-build");
-const profileDir = path.join(tempDir, "Profiles", `${profileUuid}.sdProfile`);
-const pageDir = path.join(profileDir, "Profiles", pageUuid.toUpperCase());
-fs.rmSync(tempDir, { recursive: true, force: true });
-fs.mkdirSync(path.join(pageDir, "Images"), { recursive: true });
-fs.mkdirSync(path.join(profileDir, "Images"), { recursive: true });
-
-fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify(packageJson));
-fs.writeFileSync(path.join(profileDir, "manifest.json"), JSON.stringify(topManifest));
-fs.writeFileSync(path.join(pageDir, "manifest.json"), JSON.stringify(pageManifest));
-
+const folder = `Profiles/${profileUuid}.sdProfile`;
+const page = `${folder}/Profiles/${pageUuid.toUpperCase()}`;
 const outputFile = path.join(pluginDir, `${PROFILE_NAME}.streamDeckProfile`);
-fs.rmSync(outputFile, { force: true });
-execSync(`zip -r -X "${outputFile}" package.json Profiles`, { cwd: tempDir, stdio: "pipe" });
-fs.rmSync(tempDir, { recursive: true, force: true });
-
+fs.writeFileSync(outputFile, zipSync({
+	"package.json": strToU8(JSON.stringify(packageJson)),
+	[`${folder}/manifest.json`]: strToU8(JSON.stringify(topManifest)),
+	[`${folder}/Images/`]: new Uint8Array(),
+	[`${page}/manifest.json`]: strToU8(JSON.stringify(pageManifest)),
+	[`${page}/Images/`]: new Uint8Array(),
+}));
 console.log(`Wrote ${outputFile}`);
-console.log(`  profile=${profileUuid} page=${pageUuid} keys=${COLS * ROWS} device=${DEVICE.Model}`);

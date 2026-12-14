@@ -7,7 +7,17 @@ import { UUID, type SessionStatus } from "./sessions";
 const pexec = promisify(execFile);
 const SQLITE = "/usr/bin/sqlite3";
 const READ_LIMIT = 256 * 1024;
-const hasNameColumn = new Map<string, boolean>();
+const columnCache = new Map<string, Set<string>>();
+async function tableColumns(db: string, table: "threads" | "thread_turns") {
+	const key = db + ":" + table;
+	let columns = columnCache.get(key);
+	if (!columns) {
+		const rows = await query<{ name: string }>(db, `PRAGMA table_info(${table})`);
+		columns = new Set(rows.map(r => r.name));
+		if (columns.size) columnCache.set(key, columns);
+	}
+	return columns;
+}
 
 export type CodexReference = { id: string; home: string; rollout?: string };
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -18,25 +28,26 @@ const ROLLOUT = new RegExp(`^(.*)/sessions/.*/rollout-.*?-(${ID})(?:_(${ID}))?\\
 function turnKeys(id: string, rollouts: (string | undefined)[]): string[] {
 	const keys = new Set([id]);
 	for (const path of rollouts) {
-		const match = path?.match(ROLLOUT);
+		const match = path?.replaceAll("\\", "/").match(ROLLOUT);
 		if (match?.[2] === id && match[3]) keys.add(match[3]);
 	}
 	return [...keys];
 }
-export type CodexThread = { id: string; cwd: string; title: string; status?: SessionStatus };
-type Metadata = { id: string; cwd: string; title: string; source: unknown; archived?: number; rollout_path?: string };
+export type CodexThread = { id: string; cwd: string; title: string; status?: SessionStatus; activityMs?: number; unread?: boolean };
+type Metadata = { id: string; cwd: string; title: string; source: unknown; archived?: number; rollout_path?: string; recency_ms?: number };
 
 /** Only files held open by a live Codex process count; never enumerate saved conversation history. */
 export function codexReferences(files: string[]): CodexReference[] {
 	const refs = new Map<string, CodexReference>();
 	for (const file of files) {
-		const lock = file.match(/^(.*)\/thread-writer-locks\/([^/]+)\.lock$/);
-		const rollout = file.match(ROLLOUT);
+		const normalized = file.replaceAll("\\", "/");
+		const lock = normalized.match(/^(.*)\/thread-writer-locks\/([^/]+)\.lock$/);
+		const rollout = normalized.match(ROLLOUT);
 		const match = lock ?? rollout;
 		if (!match || !UUID.test(match[2])) continue;
 		const key = `${match[1]}/${match[2]}`;
 		const previous = refs.get(key);
-		refs.set(key, { id: match[2], home: match[1], rollout: rollout ? file : previous?.rollout });
+		refs.set(key, { id: match[2], home: file.slice(0, match[1].length), rollout: rollout ? file : previous?.rollout });
 	}
 	return [...refs.values()];
 }
@@ -44,6 +55,16 @@ export function codexReferences(files: string[]): CodexReference[] {
 function sqlString(value: string): string { return `'${value.replace(/'/g, "''")}'`; }
 
 async function query<T>(database: string, sql: string): Promise<T[]> {
+	if (process.platform === "win32") {
+		// Keep Node 20 compatibility for the Mac host and Windows CLI-only installations.
+		const sqlite = process.getBuiltinModule?.("node:sqlite");
+		if (!sqlite) throw new Error("Use Node 24 for Codex desktop on Windows");
+		const db = new sqlite.DatabaseSync(database, { readOnly: true });
+		try {
+			db.exec("PRAGMA busy_timeout = 200");
+			return db.prepare(sql).all() as T[];
+		} finally { db.close(); }
+	}
 	// -readonly prevents creating or changing Codex databases. Bound duration and output per poll.
 	const run = (target: string) => pexec(SQLITE, ["-readonly", "-json", "-cmd", ".timeout 200", target, sql], { timeout: 1200, maxBuffer: 2 * 1024 * 1024 });
 	let stdout: string;
@@ -70,7 +91,9 @@ async function newestDatabase(home: string, prefix: string): Promise<string | un
 
 export function turnStatus(status: string): SessionStatus | undefined {
 	if (status === "inProgress" || status === "in_progress") return "working";
-	if (["completed", "interrupted", "failed"].includes(status)) return "waiting";
+	if (["waitingForInput", "waiting_for_input", "waitingForApproval", "waiting_for_approval"].includes(status)) return "waiting";
+	if (status === "completed") return "done";
+	if (["interrupted", "failed", "aborted"].includes(status)) return "idle";
 	return undefined;
 }
 
@@ -90,9 +113,10 @@ export function rolloutStatus(records: unknown[]): SessionStatus | undefined {
 		if (!p) continue;
 		if (record?.type === "event_msg") {
 			if (p.type === "task_started" || p.type === "turn_started") status = "working";
-			else if (["task_complete", "task_completed", "turn_complete", "turn_aborted"].includes(p.type ?? "")) status = "waiting";
+			else if (["task_complete", "task_completed", "turn_complete", "turn_completed"].includes(p.type ?? "")) status = "done";
+			else if (["turn_aborted", "turn_failed", "turn_interrupted"].includes(p.type ?? "")) status = "idle";
 		} else if (record?.type === "response_item") {
-			if (p.type === "message" && p.role === "assistant" && p.phase === "final_answer") status = "waiting";
+			if (p.type === "message" && p.role === "assistant" && p.phase === "final_answer") status = "done";
 			else if (["reasoning", "function_call", "custom_tool_call"].includes(p.type ?? "")) status = "working";
 		}
 	}
@@ -162,16 +186,15 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 		const list = ids.map(sqlString).join(",");
 		let metadata = new Map<string, Metadata>();
 		const statuses = new Map<string, SessionStatus>();
+		const activity = new Map<string, number>();
 		try {
 			const database = await newestDatabase(home, "state");
 			if (database) {
-				if (!hasNameColumn.has(database)) {
-					const columns = await query<{ name: string }>(database, "PRAGMA table_info(threads)");
-					hasNameColumn.set(database, columns.some((column) => column.name === "name"));
-				}
+				const columns = await tableColumns(database, "threads");
+				const recency = columns.has("recency_at_ms") ? "recency_at_ms" : columns.has("recency_at") ? "recency_at*1000" : "NULL";
 				// Recent Codex stores the user-visible task name separately from the initial prompt.
-				const title = hasNameColumn.get(database) ? "COALESCE(NULLIF(name,''),title) AS title" : "title";
-				metadata = new Map((await query<Metadata>(database, `SELECT id,cwd,${title},source,archived,rollout_path FROM threads WHERE id IN (${list})`)).map((r) => [r.id, r]));
+				const title = columns.has("name") ? "COALESCE(NULLIF(name,''),title) AS title" : "title";
+				metadata = new Map((await query<Metadata>(database, `SELECT id,cwd,${title},source,archived,rollout_path,${recency} AS recency_ms FROM threads WHERE id IN (${list})`)).map((r) => [r.id, r]));
 			}
 		} catch (err) { report(`Codex metadata unavailable: ${err}`); }
 		try {
@@ -181,7 +204,10 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 				const owner = new Map<string, string>();
 				for (const ref of homeRefs) for (const key of turnKeys(ref.id, [ref.rollout, metadata.get(ref.id)?.rollout_path])) owner.set(key, ref.id);
 				const keys = [...owner.keys()].map(sqlString).join(",");
-				const rows = await query<{ thread_id: string; status: string; rollout_ordinal: number }>(history, `SELECT t.thread_id,t.status,t.rollout_ordinal FROM thread_turns t WHERE t.thread_id IN (${keys}) AND t.rollout_ordinal=(SELECT MAX(u.rollout_ordinal) FROM thread_turns u WHERE u.thread_id=t.thread_id)`);
+				const columns = await tableColumns(history, "thread_turns");
+				const times = ["completed_at", "started_at"].filter(k => columns.has(k)).map(k => "t." + k);
+				const time = times.length ? `COALESCE(${times.join(",")},0)` : "0";
+				const rows = await query<{ thread_id: string; status: string; rollout_ordinal: number; event_time: number }>(history, `SELECT t.thread_id,t.status,t.rollout_ordinal,${time} AS event_time FROM thread_turns t WHERE t.thread_id IN (${keys}) AND t.rollout_ordinal=(SELECT MAX(u.rollout_ordinal) FROM thread_turns u WHERE u.thread_id=t.thread_id)`);
 				const latest = new Map<string, number>();
 				for (const row of rows) {
 					const id = owner.get(row.thread_id);
@@ -189,16 +215,18 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 					if (!id || !status || (latest.get(id) ?? -Infinity) > row.rollout_ordinal) continue;
 					latest.set(id, row.rollout_ordinal);
 					statuses.set(id, status);
+					const at = Number(row.event_time);
+					if (at > 0) activity.set(id, at < 1e12 ? at * 1000 : at);
 				}
 			}
 		} catch (err) { report(`Codex turn status unavailable: ${err}`); }
-		const read = new Set<string>();
+		const read = new Set<string>(), unread = new Set<string>();
 		try {
 			// The desktop app records what you have seen; a finished turn you already read is not "your turn".
 			const database = await newestDatabase(home, "state");
 			if (database && (await query(database, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='thread_read_receipts'")).length) {
 				const rows = await query<{ thread_id: string; first_unread_turn: string | null }>(database, `SELECT thread_id,first_unread_turn FROM thread_read_receipts WHERE thread_id IN (${list})`);
-				for (const row of rows) if (!row.first_unread_turn) read.add(row.thread_id);
+				for (const row of rows) (row.first_unread_turn ? unread : read).add(row.thread_id);
 			}
 		} catch (err) { report(`Codex read receipts unavailable: ${err}`); }
 		const scheduled = await automationTargets(home);
@@ -217,8 +245,11 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 			}
 			if (!meta || meta.id !== ref.id || isSubagent(meta.source)) return;
 			// Scheduled runs and results you have already read do not need you.
-			if (status === "waiting" && (read.has(ref.id) || scheduled.has(ref.id.toLowerCase()))) status = "idle";
-			result.set(ref.id, { id: ref.id, cwd: meta.cwd, title: meta.title, status });
+			if (status === "done" && (read.has(ref.id) || scheduled.has(ref.id.toLowerCase()))) status = "idle";
+			// updated_at changes even when an old chat is merely reloaded by the app.
+			const activityMs = activity.get(ref.id) || meta.recency_ms;
+			result.set(ref.id, { id: ref.id, cwd: meta.cwd, title: meta.title, status,
+				...(activityMs ? { activityMs } : {}), ...(unread.has(ref.id) ? { unread: true } : {}) });
 		}));
 	}));
 	return result;

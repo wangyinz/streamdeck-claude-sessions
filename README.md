@@ -1,107 +1,47 @@
-# Claude & Codex Sessions — Stream Deck + plugin
+# Claude & Codex Sessions for MasterHUB and Stream Deck
 
-Shows **Claude Code CLI**, **Codex CLI**, and **loaded Codex desktop tasks** on the Stream Deck +. Press a key to open the matching **iTerm2 tab** or **Codex desktop task**.
+Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-> **Unofficial / community project.** Not affiliated with, sponsored, or endorsed by Anthropic or OpenAI.
-> "Claude" and "Claude Code" are trademarks of Anthropic; Codex is an OpenAI product.
-> **Requires macOS + a Stream Deck +. CLI navigation also requires iTerm2.**
+[Download 0.3.0 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
-![Preview of Claude and Codex session keys](marketplace/gallery-1-detail.png)
+## Install / 安装
 
-[Download](https://github.com/SalikovAlex/streamdeck-claude-sessions/releases/latest) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+**MasterHUB:** 在 HubDeck 的 **Settings → Plugins** 导入上面的安装包。更新沿用原插件 ID，已有按键无需重新绑定。选中 **Agent Session** 按键，在设置里选择 **Automatic**（自动）、**Summary**（汇总）或 **Session**（会话）。每行可选字段、隐藏或使用 **Custom text…**，比如 `运行 {working}`、`等待 {waiting}`、`{title}`。示例预览使用模拟数据，修改按键后自动保存。若仍显示旧界面，请完全退出并重开 HubDeck。
 
-## Install (users)
+In HubDeck, drop the package on the app or import it via **Settings → Plugins**, then assign **Claude Sessions → Agent Session** to one or more keys. In Elgato Stream Deck, open the package and optionally import the bundled Stream Deck + profile. The UUIDs match upstream, so this **replaces** the original rather than creating a second action. To roll back, reinstall the [original package](https://github.com/SalikovAlex/streamdeck-claude-sessions/releases/tag/v0.2.6). Upstream updates can replace this fork.
 
-1. Download the latest `com.salikov.claude-sessions.streamDeckPlugin` from [Releases](https://github.com/SalikovAlex/streamdeck-claude-sessions/releases) and double-click it to install.
-2. When prompted, install the bundled **Claude Sessions** profile to your Stream Deck +.
-3. For CLI sessions, grant Automation permission on first use: *System Settings → Privacy & Security → Automation → Elgato Stream Deck → enable iTerm*, then restart the Stream Deck app.
+- **macOS 12+:** CLI title detection and navigation use iTerm2. Grant the host Automation access to iTerm if prompted. Desktop tasks do not need iTerm.
+- **Windows 10/11 (native):** use **Node 24** with HubDeck for Codex desktop SQLite support. On Node 20 only CLI discovery is supported on Windows. Requires Windows PowerShell with CIM; desktop discovery also uses Add-Type and Windows Restart Manager. The app must register `codex://` for task navigation.
+- Windows CLI titles and focus use a visible ancestor terminal window, not tab or pane selection. Use one terminal window per session. Shared or unidentified windows do not receive focus. A project comes from Claude's PID metadata when available, Codex metadata or a CLI working-directory flag. Missing metadata falls back to agent name and PID. WSL processes are not scanned.
+- Windows desktop matching uses up to 32 UUID writer lock files under the host's `CODEX_HOME` or `%USERPROFILE%\.codex`; only files actually held by a recognized Codex process qualify. macOS discovers homes via open files. Older Codex versions without locks may work only on Mac. No history-wide search.
 
-See [PUBLISHING.md](PUBLISHING.md) for release / Marketplace details.
+## Customize each key
 
-- The bundled 2×4 deck has one Summary control and up to seven session keys. Additional sessions are included in the summary count.
-- Each key shows **CLAUDE**, **CODEX CLI**, or **CODEX APP**, the **project** (working-directory basename), and a session label or desktop task title.
-- **Claude status** (top color bar + dot + label), inferred from the glyph Claude Code puts in the iTerm2 tab title:
-  - 🟡 **working** (amber) — a braille spinner is showing / the session is producing output: Claude is thinking or running a tool.
-  - 🟢 **your turn** (green) — the `✳` glyph: Claude finished its turn and wants you (next prompt, a question, or a permission confirm).
-  - ⚪ **idle** (grey) — no recognisable Claude state.
-  - Note: a permission/question prompt and "finished, ready" both surface as `✳` from outside the process, so both read as **your turn** — they can't be told apart without cooperation from Claude Code itself.
-- **Codex status** comes from the latest local turn record when available: **working** for a turn in progress, **your turn** after completion/interruption/failure, and **idle** when no state is available. Older versions fall back to session rollout events; CLI sessions can also fall back to terminal spinner/output activity. Approval and question prompts are not consistently persisted and may remain **working** until the turn ends.
-- Empty slots show a dim `empty` placeholder.
-- **Two ways to use it (keys self-assign roles by relative position — works in any profile/device):**
-  - **The deck** (the bundled *Claude Sessions* profile, or any profile with ≥2 of the keys): shows session keys; the first key is a **`‹ Summary`** control that returns to the previous profile (badged with how many sessions need you). Tap a session to open its iTerm2 tab or Codex task.
-  - **A lone key** (drop a single Agent Session action into any other profile, e.g. *Wave Link SD+*): a compact **summary card** — `N sessions` with per-status counts and a `▸ show all` hint. Tap it to open the full deck; tap `‹ Summary` there to come back.
-- The keys refresh every 2s while visible; the plugin goes idle otherwise.
-- Press a session key → the matching iTerm2 window/tab or Codex desktop task is brought to the front. If a session exits, its old key alerts instead of opening a different session.
-- **Property Inspector** (when you select a key in the Stream Deck app) shows an *Info* panel with the plugin version and a live status line and separate counts for Claude, Codex CLI, and Codex app tasks.
+Keys are ordered by row and column per device. Automatic mode makes the first key a summary. Set it to **Session** to use every key for a session. Set any other key to **Summary** to move the summary there. Multiple explicit summaries are allowed. Only session keys consume positions. In Automatic mode, use the two layout tabs to edit what this key shows in either role.
 
-## Codex support
+Choose up to four lines in any order. **Hide line** frees space. **Custom text…** combines fields and labels. The preview shows sample data. **Reset layout** affects only the selected layout. Keep at least one line visible.
 
-Run `codex` in iTerm2, or keep a task loaded in the Codex desktop app. Both appear automatically alongside Claude. No API key, hooks, or Codex configuration changes are needed.
+| Layout | Available fields | Example |
+| --- | --- | --- |
+| Summary | `{total} {waiting} {working} {done} {idle} {projects} {hidden} {page} {pages}` | `{waiting} waiting` |
+| Agent counts | `{claude} {codex} {cli} {app}` (CLI and app counts are Codex only) | `C{claude} X{codex}` |
+| Session | `{agent} {provider} {source} {project} {title} {status} {pid} {terminal} {thread} {index} {total}` | `#{index} {project}` |
 
-Desktop support tracks local tasks whose session files are held open by a running `Codex.app` or `ChatGPT.app` Codex app server. It excludes archived tasks and subagents. It does not list the full saved history, remote/cloud tasks, or VS Code app-server tasks. Pressing a desktop key opens `codex://threads/<task-id>`.
+**Press:** HubDeck's automatic summary cycles pages if there is overflow, or focuses the first waiting session. A lone Elgato summary opens the bundled profile; the deck summary returns to the previous profile. You can override these actions or disable them. Profile switching requires an Elgato host with the profile installed. Session keys always revalidate the displayed ID before navigating.
 
-The reader uses Codex's local SQLite metadata and turn history in read-only mode, with a bounded JSONL rollout fallback for older versions. It discovers the Codex home from open files, including custom `CODEX_HOME` directories. These are internal file formats; future incompatible Codex versions can require a plugin update. No conversation data is sent over the network by the plugin.
+## What counts as active
 
-If CLI state is unavailable, keep terminal title updates enabled. Current Codex exposes this as [`tui.terminal_title`](https://learn.chatgpt.com/docs/config-file/config-reference), which defaults to spinner and project. Output-based status is approximate.
+1. **Waiting** (green): an explicit input or approval signal such as an Action Required terminal title. This takes priority over running tasks.
+2. **Working** (amber): a turn in progress, spinner or terminal activity. Some Codex desktop prompts remain in progress when the app exposes no prompt signal.
+3. **Done** (blue): a completed turn, final answer or Claude's ready glyph, never counted as a request for input. The glyph alone cannot prove a permission prompt.
+4. **Idle** (grey): no active signal, stopped turns, or already-read/scheduled completions.
 
-The plugin UUID, action UUID, and bundled **Claude Sessions** profile name stay the same, so existing keys and profile navigation continue working after an update.
+Within a status, recent turns come first. Reloading a writer changes file timestamps but does not count as dialogue. Desktop tasks with known activity older than 24 hours are omitted unless working, waiting or explicitly unread. CLI sessions and tasks without reliable timestamps are retained. Only local loaded desktop tasks count; archived tasks and subagents are excluded. Internal metadata formats can change.
 
-## How it works
+## Development
 
-1. `ps -axo pid=,ppid=,tty=,args=` detects Claude and Codex CLI processes and the Codex desktop app server. Codex's npm launcher/native child count as one session; service and noninteractive commands are excluded.
-2. `lsof -d cwd` resolves CLI working directories. Open Codex rollout/lock files identify loaded task IDs.
-3. Local Codex metadata supplies project names, task titles, and turn status. Claude retains its existing iTerm2 title status detection.
-4. **TTY resolution:** walk the process ancestry until a TTY belongs to iTerm2, including qterm's extra pty. Desktop navigation uses a task link.
-5. Keys render as SVG data URIs, assigned by relative row/column order per device. A pressed key keeps its displayed session identity even if the process list reorders.
+Use Node 24 on Windows or Node 20+ on Mac. Run `npm ci`, `npm test`, `npm run typecheck` and `npm run package`. The last command builds both entry points, the bundled profile and a local `.streamDeckPlugin` at the repository root. No system zip utility is required. Release packages in `dist/` are snapshots; rebuilding does not overwrite them.
 
-## Requirements / gotchas
+Local data: process names/arguments, terminal titles, Claude PID metadata and Codex task metadata. Reads use local SQLite and bounded rollout fallback. Settings and key images travel to the host over loopback; there is no telemetry. Protect logs, screenshots and your installed plugin directory when sharing diagnostics.
 
-- **macOS Automation permission.** The Stream Deck app must be allowed to control iTerm2: *System Settings → Privacy & Security → Automation → Elgato Stream Deck → iTerm*. Without it, the iTerm2 tab names and focus-on-press won't work (you'll still see project names). TCC changes require a plugin restart.
-- Absolute tool paths are used (`/usr/sbin/lsof` etc.) because the plugin runs with a minimal PATH.
-- CLI navigation is iTerm2-specific (uses its AppleScript dictionary). Desktop task navigation does not require iTerm2 or Automation permission.
-- Claude processes must be named `claude`. Codex supports native binaries and common npm `node …/codex.js` launchers.
-
-## Build & install
-
-Requires Node.js 20+, npm, macOS 12+, and Stream Deck app 6.9+. CLI navigation requires iTerm2; desktop-only use does not.
-
-Requires Node.js 20+, npm, macOS 12+, iTerm2, and Stream Deck app 6.9+. The app supplies its own Node.js runtime when running the plugin.
-
-```sh
-npm ci
-npm test                            # detection, status, and local-data regression tests
-npm run typecheck
-npm run build                       # bundles src → com.salikov.claude-sessions.sdPlugin/bin/plugin.js
-node scripts/build-profile.mjs      # regenerates "Claude Sessions.streamDeckProfile" (the importable page)
-npx @elgato/cli dev
-npx @elgato/cli dev
-npx @elgato/cli link com.salikov.claude-sessions.sdPlugin
-npx @elgato/cli restart com.salikov.claude-sessions
-```
-
-`npm run watch` rebuilds and restarts on change. Logs: `com.salikov.claude-sessions.sdPlugin/logs/`.
-
-### Package for distribution
-
-```sh
-npm run build
-node scripts/build-profile.mjs
-npx @elgato/cli validate com.salikov.claude-sessions.sdPlugin
-npx @elgato/cli pack com.salikov.claude-sessions.sdPlugin --force   # -> com.salikov.claude-sessions.streamDeckPlugin
-```
-
-Double-click the resulting `.streamDeckPlugin` to install it as a normal (non-dev) plugin on any Mac. Note: it shares the UUID `com.salikov.claude-sessions`, so unlink the dev version first (`npx @elgato/cli unlink com.salikov.claude-sessions`) if installing the package on this same machine.
-
-The 8-key page ships as `Claude Sessions.streamDeckProfile` (referenced from the manifest's `Profiles`). Stream Deck prompts to install it on first plugin install; you can also re-import by opening the file.
-
-## Privacy and support
-
-The plugin reads local process arguments, working directories, iTerm2 tab titles, and metadata and status from loaded Codex tasks to identify sessions. It communicates with Stream Deck over a local WebSocket and has no telemetry or external service calls.
-
-Local diagnostic logs in `com.salikov.claude-sessions.sdPlugin/logs/` contain project names, session labels, tab titles, and status changes. Logs are excluded from Git. Review and redact logs and screenshots before sharing them in an issue.
-
-For bugs, open a [GitHub issue](https://github.com/SalikovAlex/streamdeck-claude-sessions/issues) with the plugin, macOS, Stream Deck, and iTerm2 versions, reproduction steps, and redacted diagnostics. Contributions are welcome; see [AGENTS.md](AGENTS.md) for implementation guidance and verification steps.
-
-## License
-
-[MIT](LICENSE) © Alexander Salikov
+[MIT](LICENSE) © Alexander Salikov. See [AGENTS.md](AGENTS.md) for development notes.

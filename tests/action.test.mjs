@@ -23,10 +23,10 @@ export default { logger: { debug() {}, info() {}, error() {} },
 };
 `);
 const source = readFileSync(new URL("../src/actions/session.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } });
+const { outputText } = ts.transpileModule(source.replaceAll("process.platform", '"darwin"'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } });
 writeFileSync(join(directory, "action.mjs"), outputText
 	.replace(/from "(?:@elgato\/streamdeck|node:child_process|\.\.\/scanner)"/g, 'from "./action-boundary.mjs"')
-	.replace(/from "\.\.\/(codex|sessions)"/g, 'from "./$1.mjs"'));
+	.replace(/from "\.\.\/(codex|sessions|windows|tiles)"/g, 'from "./$1.mjs"'));
 const { SessionSlot } = await import(pathToFileURL(join(directory, "action.mjs")));
 const { state } = await import(pathToFileURL(join(directory, "action-boundary.mjs")));
 const id = "01a07889-6539-7010-a42b-51c3b91f22e2";
@@ -82,6 +82,29 @@ test("single-key summary and back control preserve the installed profile name", 
 	const deck = setup([desktop, cli]);
 	await deck.onKeyDown({ action: deck.actions[0] });
 	assert.deepEqual(state.profiles, [undefined]);
+});
+
+test("HubDeck settings, page navigation and press all refer to the same painted tile", async () => {
+	const action = setup([desktop, cli], 2);
+	for (const key of action.actions) key.device.name = "HubDeck";
+	const [a, b] = action.actions;
+	const set = (key, settings) => action.onDidReceiveSettings({ action: key, payload: { settings } });
+	set(a, { summaryRows: ["{page}/{pages}", "", "", ""] });
+	set(b, { sessionRows: ["{title}", "", "", ""] });
+	await action.refresh();
+	assert.match(a.svg, /1\/2/);
+	assert.match(b.svg, /Task title/);
+	await action.onKeyDown({ action: a });
+	assert.match(a.svg, /2\/2/);
+	assert.match(b.svg, /Fix &amp; test/);
+	await action.onKeyDown({ action: b });
+	assert.equal(state.commands[0].args.at(-1), cli.tty);
+	set(a, { tileMode: "session" });
+	await action.refresh();
+	assert.match(a.svg, /CODEX APP/);
+	assert.match(b.svg, /Fix &amp; test/);
+	assert.deepEqual(state.profiles, []);
+	clearTimeout(action.debounce);
 });
 
 test("desktop-only inspector counts work without iTerm2 Automation", async () => {

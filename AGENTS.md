@@ -4,12 +4,12 @@ Guidance for AI agents and contributors working on this repo. Keep it current wh
 
 ## What this is
 
-A **macOS Stream Deck + plugin** that shows running **Claude Code CLI, Codex CLI, and loaded Codex desktop** sessions on the keys with
+A **macOS and Windows HubDeck / Stream Deck plugin** that shows running **Claude Code CLI, Codex CLI, and loaded Codex desktop** sessions on the keys with
 live status, and opens the matching **iTerm2** tab or **Codex desktop task** on press. Unofficial; not affiliated with Anthropic or OpenAI.
 
 - Plugin UUID: `com.salikov.claude-sessions`
 - Action UUID: `com.salikov.claude-sessions.slot`
-- Target: **Stream Deck +** (DeviceType 7), **macOS 12+**, **Stream Deck app 6.9+**
+- Target: **Stream Deck +** (DeviceType 7), **macOS 12+ / Windows 10+**, **Stream Deck app 6.9+**
 - SDK: `@elgato/streamdeck` **2.x**, manifest `SDKVersion: 3`, Node runtime **20**
 - Language: **TypeScript**, bundled with **Rollup**. **Indent with TABS** (match existing files).
 
@@ -17,8 +17,11 @@ live status, and opens the matching **iTerm2** tab or **Codex desktop task** on 
 
 ```
 src/plugin.ts                         entry: registers the action, connects
-src/actions/session.ts                rendering, input, and Property Inspector status
+src/actions/session.ts                key mapping, input, and Property Inspector status
 src/sessions.ts                       shared types, process detection, CLI labels and TTY/status helpers
+src/tiles.ts                          per-key layout, fields and SVG rendering
+src/inspector.ts                      inspector UI and protocol, bundled into ui/inspector.js
+src/windows.ts                        Windows scanning and focus, with windows/ helpers in the bundle
 src/scanner.ts                        live process/file scanning and iTerm2 enumeration
 src/codex.ts                          read-only Codex metadata, turn history, rollout fallback, task links
 tests/                               regression fixtures and temporary TypeScript test runtime
@@ -40,7 +43,8 @@ CHANGELOG.md                          versioned release notes
 The Elgato CLI may not be on `PATH`; use `npx @elgato/cli <cmd>` (or `streamdeck` if linked).
 
 ```sh
-npm install
+npm ci
+npm run package                                 # host-neutral zip, including profile
 npm test
 npm run typecheck
 npm run build                                   # src -> bin/plugin.js
@@ -65,15 +69,11 @@ Dev mode must be enabled once: `streamdeck dev`.
 4. **tty resolution:** an iTerm2 session is `login → zsh (qterm) → zsh → claude`; qterm allocates a
    fresh pty, so the claude process's own tty is NOT the tab's tty. Walk the process ancestry until an
    ancestor tty matches one iTerm2 reports — that's the tab to focus.
-5. **Status** from the leading glyph of the tab title: braille spinner = `working`; `✳` = `your turn`
-   (finished / asking / needs confirm); else `idle`. (A pending prompt and "done" both read as `✳` —
-   indistinguishable from outside the process.)
-6. **Codex status** comes from the latest local `thread_turns` row (`inProgress` → working; completed/interrupted/failed → your turn), falling back to bounded rollout lifecycle reads and CLI output activity. The turn stays `inProgress` during approval/question prompts; for the CLI, an iTerm2 title containing `Action Required` (Codex sets `[ ! ] Action Required` / `[ . ] Action Required`) overrides it to your turn. Desktop prompts may still read as working. Long tasks are split into rollout segments (`rollout-…-<taskId>_<segmentId>.jsonl`) and newer turns are keyed by the segment ID, so query both. A finished turn is `idle`, not your turn, when `thread_read_receipts.first_unread_turn` is empty (already read) or the task is the `target_thread_id` of an active `automations/*/automation.toml` (scheduled heartbeat). Read SQLite with `/usr/bin/sqlite3 -readonly`; when Codex has closed a WAL database and removed its `-wal`/`-shm` files, read-only open fails, so retry with an `immutable=1` URI. Exclude archived tasks and subagents. Desktop presses use `/usr/bin/open codex://threads/<validated UUID>`.
-7. **Key roles by relative position** (per device, sorted by row then column — never absolute coords):
-   - **1 key** = a standalone summary card; press → `switchToProfile("Claude Sessions")` (the deck).
-   - **≥2 keys** (the deck) = first key is a `‹ Summary` control (press → `switchToProfile(undefined)`,
-     i.e. previous profile); the rest are sessions in order; press → focus iTerm2 or open the Codex task.
-8. Keys are SVG passed to `setImage` as a **base64 data URI**.
+5. Order by explicit waiting, working, done, idle; then actual turn time. A completion or Claude ready glyph is never enough to infer a prompt. Prefer turn timestamps over recency, never use metadata update time. Omit stale non-running desktop tasks after 24h unless explicitly waiting or unread.
+6. Codex SQLite is read-only (macOS sqlite3 or Windows Node 24 node:sqlite). Check task and segment IDs. Keep receipts, automation and rollout fallbacks compatible with older schemas.
+7. On Windows use the native snapshot helper, process creation time, per-PID Claude metadata and Restart Manager writer ownership. Don't infer tab identity from a shared terminal window.
+8. Default first key summary, others session; per-key settings can override, including a single session key. Rendering and input share the displayed binding. HubDeck defaults to paging overflow or focusing a waiting session; Elgato keeps profile switching.
+9. Render SVG as a base64 data URI. Build the inspector and plugin together. Keep logs and local metadata out of packages.
 
 ## Non-obvious gotchas (do not regress these)
 
@@ -101,8 +101,7 @@ Dev mode must be enabled once: `streamdeck dev`.
 
 ## Verifying changes
 
-- After `streamdeck restart`, read `com.salikov.claude-sessions.sdPlugin/logs/*.log`. One change-gated
-  line per state: `"<N> key(s), <M> session(s): <provider>/<source>:<project>/<label>[<status>], …"`. Errors are logged.
+- Verify both OS jobs, including Windows native helper tests. Test per-key settings on a simulated host before installing. Never commit private session titles, paths or IDs.
 - Visual checks (key images, the PI Info panel) require looking at the physical Stream Deck + / the app.
 - `streamdeck validate` may warn `URL should return success` — transient health-check of the manifest
   `URL`; safe to ignore when the repo is reachable.
