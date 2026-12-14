@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { wsl } from "./runtime.mjs";
+
+const id = "10000000-1111-2222-3333-444444444444";
+
+test("lists running distros from WSL's UTF-16LE output", () => {
+	assert.deepEqual(wsl.runningDistros(Buffer.from("\uFEFFAlmaLinux-9\r\nUbuntu\r\nUbuntu\r\ndocker-desktop\r\nDocker-Desktop-Data\r\n--invalid\r\n", "utf16le")), ["AlmaLinux-9", "Ubuntu"]);
+	assert.deepEqual(wsl.runningDistros(Buffer.from("Ubuntu 24.04\n")), ["Ubuntu 24.04"]);
+});
+
+test("maps WSL metadata to a focusable Codex desktop tile", () => {
+	const task = { id, cwd: "/home/example/my-project", title: "Task" };
+	const running = { type: "event_msg", payload: { type: "turn_started" } };
+	const done = { type: "event_msg", payload: { type: "turn_complete" } };
+	const [session] = wsl.wslSessions([{ ...task, records: [running] }]);
+	assert.equal(session.id, `codex:desktop:${id}`);
+	assert.equal(session.threadId, id);
+	assert.equal(session.project, "my-project");
+	assert.equal(session.status, "working");
+	assert.equal(wsl.wslSessions([{ ...task, records: [running, done], unread: false }])[0].status, "idle");
+	assert.equal(wsl.wslSessions([{ ...task, records: [running, done], unread: true }])[0].status, "done");
+	assert.equal(wsl.wslSessions([{ ...task, id: "invalid" }]).length, 0);
+});
+
+test("the WSL probe emits live desktop tasks only", { skip: process.platform !== "linux" }, () => {
+	const root = fileURLToPath(new URL("../", import.meta.url));
+	const probe = fileURLToPath(new URL("../com.salikov.claude-sessions.sdPlugin/windows/scan-wsl.py", import.meta.url));
+	const result = spawnSync("/usr/bin/python3", ["-I", "tests/wsl-probe.py", probe], { cwd: root, encoding: "utf8", timeout: 5000 });
+	assert.equal(result.status, 0, result.stderr || result.error?.message);
+});

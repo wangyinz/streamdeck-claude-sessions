@@ -74,7 +74,7 @@ export function renderSession(s: Session | undefined, settings: TileSettings, in
 	const agent = s.provider === "claude" ? "CLAUDE" : s.source === "desktop" ? "CODEX APP" : "CODEX CLI";
 	const values = {
 		agent, provider: s.provider === "claude" ? "Claude" : "Codex", source: s.source === "desktop" ? "App" : "CLI",
-		project: s.project, title: s.detail || `pid ${s.pid}`, status: labels[s.status], pid: s.pid,
+		project: s.project, title: s.detail || (s.pid ? `pid ${s.pid}` : s.project), status: labels[s.status], pid: s.pid || "",
 		thread: s.threadId?.slice(0, 8) ?? "—", terminal: s.tty.replace(/^\/dev\//, "") || "—", index: index + 1, total,
 	};
 	const rows = rowsFor(settings, false).filter(row => row.trim());

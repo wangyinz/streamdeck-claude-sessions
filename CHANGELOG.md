@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Detect loaded Codex desktop tasks in running WSL distributions on Windows.
+
 ## 0.3.1 — Codex desktop approvals
 
 - Show waiting while a desktop approval request is outstanding, even when turn history still says in progress.

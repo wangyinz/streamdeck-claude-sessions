@@ -5,7 +5,7 @@ import { zipSync } from "fflate";
 const id = "com.salikov.claude-sessions";
 const files = [
 	"manifest.json", "Claude Sessions.streamDeckProfile", "bin/plugin.js", "bin/package.json",
-	"ui/session.html", "ui/inspector.js", "windows/scan.ps1", "windows/FileOwners.cs",
+	"ui/session.html", "ui/inspector.js", "windows/scan.ps1", "windows/FileOwners.cs", "windows/scan-wsl.py",
 	"imgs/actions/session/icon.svg", "imgs/actions/session/key.png", "imgs/actions/session/key@2x.png",
 	"imgs/plugin/category-icon.svg", "imgs/plugin/icon.png", "imgs/plugin/icon@2x.png",
 ];

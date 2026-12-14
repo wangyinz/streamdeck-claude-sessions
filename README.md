@@ -2,7 +2,7 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.1 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
+[Download 0.3.2 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
 ## Install / 安装
 
@@ -12,8 +12,9 @@ In HubDeck, drop the package on the app or import it via **Settings → Plugins*
 
 - **macOS 12+:** CLI title detection and navigation use iTerm2. Grant the host Automation access to iTerm if prompted. Desktop tasks do not need iTerm.
 - **Windows 10/11 (native):** use **Node 24** with HubDeck for Codex desktop SQLite support. On Node 20 only CLI discovery is supported on Windows. Requires Windows PowerShell with CIM; desktop discovery also uses Add-Type and Windows Restart Manager. The app must register `codex://` for task navigation.
-- Windows CLI titles and focus use a visible ancestor terminal window, not tab or pane selection. Use one terminal window per session. Shared or unidentified windows do not receive focus. A project comes from Claude's PID metadata when available, Codex metadata or a CLI working-directory flag. Missing metadata falls back to agent name and PID. WSL processes are not scanned.
-- Windows desktop matching uses up to 32 UUID writer lock files under the host's `CODEX_HOME` or `%USERPROFILE%\.codex`; only files actually held by a recognized Codex process qualify. macOS discovers homes via open files. Older Codex versions without locks may work only on Mac. No history-wide search.
+- Windows CLI titles and focus use a visible ancestor terminal window, not tab or pane selection. Use one terminal window per session. Shared or unidentified windows do not receive focus. A project comes from Claude's PID metadata when available, Codex metadata or a CLI working-directory flag. Missing metadata falls back to agent name and PID. WSL CLI processes are not scanned.
+- **Windows with Codex desktop in WSL:** the plugin checks running distributions using their default user and `/usr/bin/python3` (Python 3.9+ with SQLite). Loaded Codex desktop tasks are detected through held writer locks. WSL status uses the rollout lifecycle and read receipts when available.
+- Windows desktop matching uses up to 32 UUID writer lock files under the host's `CODEX_HOME` or `%USERPROFILE%\.codex`; only files actually held by a recognized Codex process qualify. macOS discovers homes via open files. Older Codex versions without locks may work only on Mac. No history-wide search. These requirements apply to native Windows desktop discovery.
 
 ## Customize each key
 
@@ -42,7 +43,7 @@ Within a status, recent turns come first. Reloading a writer changes file timest
 
 ## Development
 
-Use Node 24 on Windows or Node 20+ on Mac. Run `npm ci`, `npm test`, `npm run typecheck` and `npm run package`. The last command builds both entry points, the bundled profile and a local `.streamDeckPlugin` at the repository root. No system zip utility is required. Release packages in `dist/` are snapshots; rebuilding does not overwrite them.
+Use Node 24 on Windows or Node 20+ on Mac. The WSL probe also works on Node 20. Run `npm ci`, `npm test`, `npm run typecheck` and `npm run package`. The last command builds both entry points, the bundled profile and a local `.streamDeckPlugin` at the repository root. No system zip utility is required. Release packages in `dist/` are snapshots; rebuilding does not overwrite them.
 
 Local data: process names/arguments, terminal titles, Claude PID metadata and Codex task metadata. Reads use local SQLite and bounded rollout fallback. For active desktop tasks the plugin also tails local Codex desktop logs (up to 512 KiB per file per poll, at most 16 files). It caches only file positions, timestamps and identifiers for matching approvals, never command text or decision contents. Settings and key images travel to the host over loopback; there is no telemetry. Protect logs, screenshots and your installed plugin directory when sharing diagnostics.
 

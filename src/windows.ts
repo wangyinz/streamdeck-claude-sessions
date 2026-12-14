@@ -1,4 +1,5 @@
 import { applyDesktopApprovals } from "./approvals";
+import { scanWsl } from "./wsl";
 import { execFile } from "node:child_process";
 import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -129,7 +130,7 @@ export async function windowsSessions(rows: WinProcess[], owners: Owner[], threa
 }
 
 const psArgs = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
-export async function scanWindows(report: (message: string) => void): Promise<Session[]> {
+async function scanNativeWindows(report: (message: string) => void): Promise<Session[]> {
 	const script = await readFile(join(helper, "scan.ps1"), "utf8");
 	const { stdout, stderr } = await exec(powershell, [...psArgs, script], {
 		windowsHide: true, timeout: 7000, maxBuffer: 8 * 1024 * 1024,
@@ -141,6 +142,19 @@ export async function scanWindows(report: (message: string) => void): Promise<Se
 		.map(o => ({ id: o.id, home: codexHome }));
 	const threads = await readCodexThreads(refs, report);
 	return windowsSessions(processes, owners, threads);
+}
+
+export async function scanWindows(report: (message: string) => void): Promise<Session[]> {
+	const [native, wsl] = await Promise.all([
+		scanNativeWindows(report).catch(() => { report("Native Windows session scan unavailable"); return []; }),
+		scanWsl(system, helper, report).catch(() => { report("WSL Codex desktop scan unavailable"); return []; }),
+	]);
+	const seen = new Set(native.map(session => session.id));
+	return visibleSessions([...native, ...wsl.filter(session => {
+		if (seen.has(session.id)) return false;
+		seen.add(session.id);
+		return true;
+	})]);
 }
 
 export async function focusWindows(session: Session): Promise<boolean> {
