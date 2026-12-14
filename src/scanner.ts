@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { applyDesktopApprovals } from "./approvals";
 import { scanWindows } from "./windows";
 import { basename } from "node:path";
 import { promisify } from "node:util";
@@ -76,6 +77,7 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 			});
 		}
 	}
+	await applyDesktopApprovals(sessions, new Map(agents.map(a => [a.proc.pid, a.proc.ppid])));
 	return visibleSessions(sessions);
 }
 

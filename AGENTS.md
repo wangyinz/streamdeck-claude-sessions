@@ -19,6 +19,7 @@ live status, and opens the matching **iTerm2** tab or **Codex desktop task** on 
 src/plugin.ts                         entry: registers the action, connects
 src/actions/session.ts                key mapping, input, and Property Inspector status
 src/sessions.ts                       shared types, process detection, CLI labels and TTY/status helpers
+src/approvals.ts                      bounded desktop approval notice/reply matching by app launch and request ID
 src/tiles.ts                          per-key layout, fields and SVG rendering
 src/inspector.ts                      inspector UI and protocol, bundled into ui/inspector.js
 src/windows.ts                        Windows scanning and focus, with windows/ helpers in the bundle
@@ -70,7 +71,7 @@ Dev mode must be enabled once: `streamdeck dev`.
    fresh pty, so the claude process's own tty is NOT the tab's tty. Walk the process ancestry until an
    ancestor tty matches one iTerm2 reports — that's the tab to focus.
 5. Order by explicit waiting, working, done, idle; then actual turn time. A completion or Claude ready glyph is never enough to infer a prompt. Prefer turn timestamps over recency, never use metadata update time. Omit stale non-running desktop tasks after 24h unless explicitly waiting or unread.
-6. Codex SQLite is read-only (macOS sqlite3 or Windows Node 24 node:sqlite). Check task and segment IDs. Keep receipts, automation and rollout fallbacks compatible with older schemas.
+6. Codex SQLite is read-only (macOS sqlite3 or Windows Node 24 node:sqlite). Check task and segment IDs. Keep receipts, automation and rollout fallbacks compatible with older schemas. Apply outstanding desktop approval notices only to working turns before sorting. Never handle or answer approvals.
 7. On Windows use the native snapshot helper, process creation time, per-PID Claude metadata and Restart Manager writer ownership. Don't infer tab identity from a shared terminal window.
 8. Default first key summary, others session; per-key settings can override, including a single session key. Rendering and input share the displayed binding. HubDeck defaults to paging overflow or focusing a waiting session; Elgato keeps profile switching.
 9. Render SVG as a base64 data URI. Build the inspector and plugin together. Keep logs and local metadata out of packages.

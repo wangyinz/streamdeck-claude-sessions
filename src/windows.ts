@@ -1,3 +1,4 @@
+import { applyDesktopApprovals } from "./approvals";
 import { execFile } from "node:child_process";
 import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -123,6 +124,7 @@ export async function windowsSessions(rows: WinProcess[], owners: Owner[], threa
 			status: thread.status ?? "idle", threadId: id, activityMs: thread.activityMs, unread: thread.unread,
 		});
 	}
+	await applyDesktopApprovals(result, new Map(rows.map(p => [p.pid, p.ppid])));
 	return visibleSessions(result);
 }
 

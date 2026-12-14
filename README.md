@@ -2,7 +2,7 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.0 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) 路 [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) 路 [Changes](CHANGELOG.md)
+[Download 0.3.1 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) 路 [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) 路 [Changes](CHANGELOG.md)
 
 ## Install / 瀹夎
 
@@ -32,9 +32,11 @@ Choose up to four lines in any order. **Hide line** frees space. **Custom text鈥
 ## What counts as active
 
 1. **Waiting** (green): an explicit input or approval signal such as an Action Required terminal title. This takes priority over running tasks.
-2. **Working** (amber): a turn in progress, spinner or terminal activity. Some Codex desktop prompts remain in progress when the app exposes no prompt signal.
+2. **Working** (amber): a turn in progress, spinner or terminal activity. An open Codex desktop approval overrides this status when its notification is available.
 3. **Done** (blue): a completed turn, final answer or Claude's ready glyph, never counted as a request for input. The glyph alone cannot prove a permission prompt.
 4. **Idle** (grey): no active signal, stopped turns, or already-read/scheduled completions.
+
+Codex desktop can keep a turn marked as running throughout an approval. The plugin matches local approval notices to replies for the same desktop launch, request ID and request type. Only open prompts on the current working turn count. A reply (accept or decline) clears the override; completion never signals waiting. If logs are unavailable, rotated away, or use a different format, the plugin falls back to the turn state. Unmatched notices expire after six hours. The plugin never answers a request.
 
 Within a status, recent turns come first. Reloading a writer changes file timestamps but does not count as dialogue. Desktop tasks with known activity older than 24 hours are omitted unless working, waiting or explicitly unread. CLI sessions and tasks without reliable timestamps are retained. Only local loaded desktop tasks count; archived tasks and subagents are excluded. Internal metadata formats can change.
 
@@ -42,6 +44,6 @@ Within a status, recent turns come first. Reloading a writer changes file timest
 
 Use Node 24 on Windows or Node 20+ on Mac. Run `npm ci`, `npm test`, `npm run typecheck` and `npm run package`. The last command builds both entry points, the bundled profile and a local `.streamDeckPlugin` at the repository root. No system zip utility is required. Release packages in `dist/` are snapshots; rebuilding does not overwrite them.
 
-Local data: process names/arguments, terminal titles, Claude PID metadata and Codex task metadata. Reads use local SQLite and bounded rollout fallback. Settings and key images travel to the host over loopback; there is no telemetry. Protect logs, screenshots and your installed plugin directory when sharing diagnostics.
+Local data: process names/arguments, terminal titles, Claude PID metadata and Codex task metadata. Reads use local SQLite and bounded rollout fallback. For active desktop tasks the plugin also tails local Codex desktop logs (up to 512 KiB per file per poll, at most 16 files). It caches only file positions, timestamps and identifiers for matching approvals, never command text or decision contents. Settings and key images travel to the host over loopback; there is no telemetry. Protect logs, screenshots and your installed plugin directory when sharing diagnostics.
 
 [MIT](LICENSE) 漏 Alexander Salikov. See [AGENTS.md](AGENTS.md) for development notes.

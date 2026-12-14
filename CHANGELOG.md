@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — Codex desktop approvals
+
+- Show waiting while a desktop approval request is outstanding, even when turn history still says in progress.
+- Match replies across log files, isolate app instances and simultaneous requests, and clear the override after a response.
+
 ## 0.3.0 — HubDeck fork
 
 - Windows CLI discovery, terminal window focus and local Codex desktop tasks on Node 24.
