@@ -2,13 +2,15 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.2 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
+[Download 0.3.3 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
-## Install / 安装
+## Install
 
-**MasterHUB:** 在 HubDeck 的 **Settings → Plugins** 导入上面的安装包。更新沿用原插件 ID，已有按键无需重新绑定。选中 **Agent Session** 按键，在设置里选择 **Automatic**（自动）、**Summary**（汇总）或 **Session**（会话）。每行可选字段、隐藏或使用 **Custom text…**，比如 `运行 {working}`、`等待 {waiting}`、`{title}`。示例预览使用模拟数据，修改按键后自动保存。若仍显示旧界面，请完全退出并重开 HubDeck。
+**MasterHUB:** Drop the package on the HubDeck window or import it via **Settings → Plugins**. Assign **Claude Sessions → Agent Session** to a key, then select that key to customize its layout. If you still see the old settings, quit and reopen HubDeck.
 
-In HubDeck, drop the package on the app or import it via **Settings → Plugins**, then assign **Claude Sessions → Agent Session** to one or more keys. In Elgato Stream Deck, open the package and optionally import the bundled Stream Deck + profile. The UUIDs match upstream, so this **replaces** the original rather than creating a second action. To roll back, reinstall the [original package](https://github.com/SalikovAlex/streamdeck-claude-sessions/releases/tag/v0.2.6). Upstream updates can replace this fork.
+**Elgato Stream Deck:** Open the package and optionally import the bundled Stream Deck + profile.
+
+The UUIDs match upstream, so this **replaces** the original rather than creating a second action. To roll back, reinstall the [original package](https://github.com/SalikovAlex/streamdeck-claude-sessions/releases/tag/v0.2.6). Upstream updates can replace this fork.
 
 - **macOS 12+:** CLI title detection and navigation use iTerm2. Grant the host Automation access to iTerm if prompted. Desktop tasks do not need iTerm.
 - **Windows 10/11 (native):** use **Node 24** with HubDeck for Codex desktop SQLite support. On Node 20 only CLI discovery is supported on Windows. Requires Windows PowerShell with CIM; desktop discovery also uses Add-Type and Windows Restart Manager. The app must register `codex://` for task navigation.
@@ -20,7 +22,7 @@ In HubDeck, drop the package on the app or import it via **Settings → Plugins*
 
 Keys are ordered by row and column per device. Automatic mode makes the first key a summary. Set it to **Session** to use every key for a session. Set any other key to **Summary** to move the summary there. Multiple explicit summaries are allowed. Only session keys consume positions. In Automatic mode, use the two layout tabs to edit what this key shows in either role.
 
-Choose up to four lines in any order. **Hide line** frees space. **Custom text…** combines fields and labels. The preview shows sample data. **Reset layout** affects only the selected layout. Keep at least one line visible.
+Choose up to four lines in any order. Select **Hide line** to enlarge and recenter the remaining lines automatically. Short labels and counts grow the most. Longer titles stay on one line and scale to fit the key's width. **Custom text…** combines fields and labels. The preview shows sample data. **Reset layout** affects only the selected layout. Keep at least one line visible.
 
 | Layout | Available fields | Example |
 | --- | --- | --- |

@@ -77,31 +77,40 @@ export function renderSession(s: Session | undefined, settings: TileSettings, in
 		project: s.project, title: s.detail || (s.pid ? `pid ${s.pid}` : s.project), status: labels[s.status], pid: s.pid || "",
 		thread: s.threadId?.slice(0, 8) ?? "—", terminal: s.tty.replace(/^\/dev\//, "") || "—", index: index + 1, total,
 	};
-	const rows = rowsFor(settings, false).filter(row => row.trim());
 	const accents = { agent: s.provider === "claude" ? "#efb998" : "#8ee3ce", status: colors[s.status], title: "#c5d4e9" };
-	return card(format(rows, values, accents), colors[s.status], rows.length > 1 ? 1 : 0);
+	const lines = format(rowsFor(settings, false), values, accents);
+	return card(lines, colors[s.status], lines.length > 1 ? 1 : 0);
 }
 
 function card(lines: Line[], accent: string, emphasis: number): string {
+	// Only visible, populated rows share the height below the status bar.
+	const count = lines.length;
 	const content = lines.map(({ text, color }, i) => {
-		const size = Math.min(i === emphasis ? 30 : 23, (i === emphasis ? 100 : 80) / lines.length);
-		const y = 10 + (i + 0.5) * 130 / lines.length + size * 0.34;
-		const fitted = fit(text, size);
-		return `<text x="72" y="${y}" font-size="${fitted.size}" font-weight="${i === emphasis ? 700 : 600}" fill="${color}">${fitted.text}</text>`;
+		const primary = i === emphasis;
+		const maxSize = emphasis < 0 ? 23 : (primary ? 100 : 80) / count;
+		const fitted = fit(text, maxSize, count);
+		const y = 10 + (i + 0.5) * 130 / count + fitted.size * 0.34;
+		return `<text transform="translate(72 ${y}) scale(${fitted.scale} 1)" font-size="${fitted.size}" font-weight="${primary ? 700 : 600}" fill="${color}">${fitted.text}</text>`;
 	});
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144" font-family="Arial,Helvetica,sans-serif" text-anchor="middle">
 <rect width="144" height="144" rx="14" fill="#0e1726"/><rect width="144" height="8" fill="${accent}"/>${content.join("")}</svg>`;
 }
 
-/** Estimate glyph width in ems, including full-width CJK. Never cut a surrogate pair. */
-function fit(text: string, size: number) {
+/** Estimate bold glyph widths in ems. Reserve full space for CJK and the ellipsis. */
+function fit(text: string, maxSize: number, count: number) {
 	const chars = Array.from(text.replace(/[\x00-\x1f]/g, " "));
-	const width = (c: string) => /[ilIJ1 .,:/]/.test(c) ? 0.34 : /[MW@]|[^\x00-\xff]/.test(c) ? 1 : /[A-Z]/.test(c) ? 0.74 : 0.59;
+	const width = (c: string) => /[ilI .,:/]/.test(c) ? 0.3 : /[MW@m%]|[^\x00-\xff]/.test(c) ? 1
+		: /[A-Zw&]/.test(c) ? 0.74 : /[0-9]/.test(c) ? 0.56 : 0.6;
 	let units = chars.reduce((sum, c) => sum + width(c), 0);
-	const font = Math.max(16, Math.min(size, Math.floor(130 / units)));
-	if (units * font > 130) {
-		while (chars.length && (units + 1) * font > 130) units -= width(chars.pop()!);
+	// Keep the same amount of text when hiding rows. Truncate only at the minimum font size.
+	if (units * 16 > 130) {
+		while (chars.length && (units + 1) * 16 > 130) units -= width(chars.pop()!);
 		chars.push("…");
+		units += 1;
 	}
-	return { size: font, text: chars.join("").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") };
+	// With spare height, allow a slightly condensed face even for width-limited labels.
+	const minScale = 1 - (4 - count) * 0.06;
+	const size = Math.floor(Math.min(maxSize, 130 / (units * minScale)));
+	const scale = Math.min(1, 130 / (units * size));
+	return { size, scale, text: chars.join("").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") };
 }

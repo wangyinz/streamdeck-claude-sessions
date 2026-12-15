@@ -50,3 +50,39 @@ test("per-key custom rows support non-ASCII, literals, hidden lines, escaping an
 	assert.match(summary, /1 of 1/);
 	assert.equal(summary.match(/<text /g).length, 2);
 });
+
+function fontSize(svg, label) {
+	const row = [...svg.matchAll(/<text ([^>]+)>([^<]*)<\/text>/g)].find(([, , text]) => text === label);
+	assert.ok(row, 'expected visible label: ' + label);
+	return Number(row[1].match(/font-size="([^"]+)"/)[1]);
+}
+
+test("hiding rows enlarges the surviving session label and summary count at every step", () => {
+	const api = desktop("API", "working");
+	const sizes = [], counts = [];
+	for (const rows of [
+		["{agent}", "{project}", "{title}", "{status}"],
+		["{agent}", "{project}", "", "{status}"],
+		["", "{project}", "", "{status}"],
+		["", "{project}", "", ""],
+	]) {
+		sizes.push(fontSize(tiles.renderSession(api, { sessionRows: rows }, 0, 1), "API"));
+		const summaryRows = rows.map(field => field === "{project}" ? "{total}" : field ? "test" : "");
+		counts.push(fontSize(tiles.renderSummary([api], { summaryRows }, tiles.layout([{}], 1)), "1"));
+	}
+	for (const values of [sizes, counts]) {
+		assert.ok(values.every((size, i) => i === 0 || size > values[i - 1]), values.join(", "));
+		assert.ok(values.at(-1) > 2 * values[0]);
+	}
+});
+
+test("empty WSL fields take no space; wider labels still fit on a single line", () => {
+	const task = { ...desktop("API", "working"), pid: 0 };
+	const render = (...sessionRows) => tiles.renderSession(task, { sessionRows }, 0, 1);
+	const single = render("", "{project}", "", "");
+	assert.equal(render("{pid}", "{project}", "", ""), single);
+	const wide = render("", "devtools", "", "");
+	assert.ok(fontSize(wide, "devtools") < fontSize(single, "API"));
+	assert.ok(fontSize(wide, "devtools") > fontSize(render("{agent}", "devtools", "{title}", "{status}"), "devtools"));
+	assert.match(render("", "W".repeat(80), "", ""), />W+…<\/text>/);
+});

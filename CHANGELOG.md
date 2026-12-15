@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- Enlarge and recenter text on summary and session keys when rows are hidden or empty. The inspector preview uses the same sizing.
+- Restore the English installation instructions in the README.
+
 ## 0.3.2
 
 - Detect loaded Codex desktop tasks in running WSL distributions on Windows.
