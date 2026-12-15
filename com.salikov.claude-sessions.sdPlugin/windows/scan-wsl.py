@@ -15,6 +15,8 @@ from pathlib import Path
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 STATE = re.compile(r"state_(\d+)\.sqlite")
 TAIL_BYTES = 256 * 1024
+SQL_BATCH_SIZE = 256
+MAX_TASKS = 32
 
 
 def held(path):
@@ -68,25 +70,16 @@ def scan(home):
     lock_dir = home / "thread-writer-locks"
     if not lock_dir.is_dir():
         return []
-    # Most recent writers first. Old unlocked files remain after Codex closes.
-    candidates = []
-    for path in lock_dir.glob("*.lock"):
-        if UUID.fullmatch(path.stem):
-            try:
-                candidates.append((path.stat().st_mtime_ns, path))
-            except OSError:
-                continue
-    candidates.sort(reverse=True)
-    active = {path.stem: path for _, path in candidates[:256] if held(path)}
-    if not active:
+    # Old lock files remain after Codex closes. Filter by desktop metadata before testing
+    # locks, so any number of newer subagent files cannot displace an active desktop task.
+    candidates = {path.stem: path for path in lock_dir.glob("*.lock") if UUID.fullmatch(path.stem)}
+    if not candidates:
         return []
 
     databases = [(int(match[1]), path) for path in home.iterdir() if (match := STATE.fullmatch(path.name))]
     if not databases:
         return []
     database = max(databases)[1]
-    ids = list(active)[:32]
-    params = ",".join("?" for _ in ids)
     uri = database.as_uri() + "?mode=ro"
     # A closed WAL database may lack the sidecars required to open it in read-only mode.
     if not Path(str(database) + "-wal").exists():
@@ -99,12 +92,31 @@ def scan(home):
         title = "COALESCE(NULLIF(name,''),title)" if "name" in columns else "title"
         recency = ("recency_at_ms" if "recency_at_ms" in columns else
                    "recency_at*1000" if "recency_at" in columns else "NULL")
-        rows = db.execute(f"""
-            SELECT id,cwd,{title} AS title,rollout_path,{recency} AS recency
-            FROM threads
-            WHERE id IN ({params}) AND archived=0 AND originator='Codex Desktop'
-              AND source NOT LIKE '%subagent%'
-        """, ids).fetchall()
+        ids = list(candidates)
+        rows = []
+        for offset in range(0, len(ids), SQL_BATCH_SIZE):
+            batch = ids[offset:offset + SQL_BATCH_SIZE]
+            params = ",".join("?" for _ in batch)
+            rows.extend(db.execute(f"""
+                SELECT id,cwd,{title} AS title,rollout_path,{recency} AS recency
+                FROM threads
+                WHERE id IN ({params}) AND archived=0 AND originator='Codex Desktop'
+                  AND source NOT LIKE '%subagent%'
+            """, batch))
+
+        rows.sort(key=lambda row: (row["recency"] or 0, row["id"]), reverse=True)
+        active = []
+        for row in rows:
+            if held(candidates[row["id"]]):
+                active.append(row)
+                if len(active) == MAX_TASKS:
+                    break
+        if not active:
+            return []
+
+        ids = [row["id"] for row in active]
+        params = ",".join("?" for _ in ids)
+
         receipts = {}
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='thread_read_receipts'").fetchone():
             receipts = dict(db.execute(f"""
@@ -113,8 +125,8 @@ def scan(home):
             """, ids))
 
     result = []
-    for row in rows:
-        if not held(active[row["id"]]):
+    for row in active:
+        if not held(candidates[row["id"]]):
             continue
         try:
             lifecycle = markers(home, row["rollout_path"])

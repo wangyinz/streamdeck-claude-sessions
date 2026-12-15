@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+- Filter WSL writer locks by Codex desktop task metadata before limiting the results, so active subagents cannot crowd out their parent tasks.
+
 ## 0.3.3
 
 - Enlarge and recenter text on summary and session keys when rows are hidden or empty. The inspector preview uses the same sizing.
