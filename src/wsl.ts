@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import { promisify } from "node:util";
+import { PENDING_QUESTIONS } from "./questions";
 import { mcpWait } from "./mcp";
 import { rolloutStatus } from "./codex";
 import { UUID, type Session } from "./sessions";
@@ -10,7 +11,7 @@ const exec = promisify(execFile);
 
 type Task = {
 	id?: string; cwd?: string; title?: string; activityMs?: number;
-	unread?: boolean; records?: unknown[];
+	unread?: boolean; records?: unknown[]; pendingQuestion?: boolean;
 };
 
 export function runningDistros(raw: Buffer): string[] {
@@ -29,7 +30,8 @@ export function wslSessions(tasks: Task[], now = Date.now()): Session[] {
 		const records = Array.isArray(task.records) ? task.records : [];
 		const activityMs = typeof task.activityMs === "number" ? task.activityMs : undefined;
 		const status = rolloutStatus(records);
-		const wait = status === "working" ? mcpWait(records, activityMs, now) : undefined;
+		const wait = task.pendingQuestion === true && status !== "done" && status !== "idle"
+			? "prompt" : status === "working" ? mcpWait(records, activityMs, now) : undefined;
 		return [{
 			id: `codex:desktop:${threadId}`, provider: "codex", source: "desktop", pid: 0, tty: "", threadId,
 			cwd: task.cwd, project: posix.basename(task.cwd) || "codex", detail: task.title || "",
@@ -52,7 +54,7 @@ export async function scanWsl(system: string, helper: string, report: (message: 
 	const script = await readFile(win32.join(helper, "scan-wsl.py"), "utf8");
 	return (await Promise.all(distros.map(async distro => {
 		try {
-			const { stdout } = await exec(wsl, ["--distribution", distro, "--exec", "/usr/bin/python3", "-I", "-c", script], options);
+			const { stdout } = await exec(wsl, ["--distribution", distro, "--exec", "/usr/bin/python3", "-I", "-c", script, PENDING_QUESTIONS], options);
 			const tasks: unknown = JSON.parse(stdout.trim());
 			return Array.isArray(tasks) ? wslSessions(tasks.slice(0, 32)) : [];
 		} catch {

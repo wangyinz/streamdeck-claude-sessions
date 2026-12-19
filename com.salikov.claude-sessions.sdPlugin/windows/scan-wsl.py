@@ -14,6 +14,7 @@ from pathlib import Path
 
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 STATE = re.compile(r"state_(\d+)\.sqlite")
+HISTORY = re.compile(r"thread_history_(\d+)\.sqlite")
 TAIL_BYTES = 256 * 1024
 SQL_BATCH_SIZE = 256
 MAX_TASKS = 32
@@ -50,6 +51,48 @@ def is_mcp(payload):
             and (MCP_CALL.search(code) or (WRAPPER.search(code) and APP_STATE.search(code))))
 
 
+def decoded(text):
+    if isinstance(text, str):
+        try:
+            return json.loads(text)
+        except (ValueError, RecursionError):
+            pass
+    return None
+
+
+def question_fields(payload, fields, alias, pending):
+    kind = payload.get("type")
+    name = payload.get("name")
+    call = fields.get("call_id")
+    if kind == "function_call" and call and name in ("request_user_input", "request_user_input_async"):
+        fields["inputMode"] = "async" if name == "request_user_input_async" else "sync"
+        if name == "request_user_input_async":
+            args = decoded(payload.get("arguments"))
+            questions = args.get("questions") if isinstance(args, dict) else None
+            if isinstance(questions, list):
+                fields["questionCount"] = len(questions)
+                pending.add(call)
+    elif kind == "function_call_output" and call in pending:
+        ack = decoded(payload.get("output"))
+        if isinstance(ack, dict) and ack.get("accepted") is False:
+            fields["rejected"] = True
+    elif pending and kind == "message" and payload.get("role") == "user":
+        content = payload.get("content")
+        for chunk in content if isinstance(content, list) else []:
+            if not isinstance(chunk, dict) or chunk.get("type") != "input_text":
+                continue
+            text = chunk.get("text")
+            if not isinstance(text, str):
+                continue
+            match = re.fullmatch(r"<send_user_message_question_reply>(.+)</send_user_message_question_reply>", text.strip(), re.S)
+            replies = decoded(match[1]) if match else None
+            for reply in replies if isinstance(replies, list) else []:
+                key = decoded(reply.get("questionItemId")) if isinstance(reply, dict) else None
+                if (isinstance(key, list) and len(key) == 3 and key[0] == "request_user_input_async"
+                        and isinstance(key[1], str) and isinstance(key[2], int)):
+                    fields.setdefault("replies", []).append([alias(key[1]), key[2]])
+
+
 def markers(home, rollout):
     if not rollout:
         return []
@@ -66,6 +109,7 @@ def markers(home, rollout):
         return aliases.setdefault(value, str(len(aliases)))
 
     records = []
+    pending = set()
     # Ignore the incomplete final line and the partial line at the start of a tail.
     for line in data.split(b"\n")[bool(start):-1]:
         try:
@@ -92,6 +136,8 @@ def markers(home, rollout):
                 fields["item"] = {"type": "mcp_tool_call", "id": alias(item["id"])}
         if isinstance(payload.get("call_id"), str) and payload["call_id"]:
             fields["call_id"] = alias(payload["call_id"])
+        if kind == "response_item":
+            question_fields(payload, fields, alias, pending)
         if name.startswith("elicitation_") and isinstance(payload.get("id"), (str, int)):
             fields["id"] = alias(payload["id"])
             if isinstance(payload.get("server_name"), str):
@@ -104,7 +150,37 @@ def markers(home, rollout):
     return records[-128:]
 
 
-def scan(home):
+def read_db(database):
+    uri = database.as_uri() + "?mode=ro"
+    # A closed WAL database may lack the sidecars required to open it in read-only mode.
+    if not Path(str(database) + "-wal").exists():
+        uri += "&immutable=1"
+    return sqlite3.connect(uri, uri=True, timeout=0.2)
+
+
+def pending_questions(home, active, query):
+    if not query:
+        return set()
+    databases = [(int(match[1]), path) for path in home.iterdir() if (match := HISTORY.fullmatch(path.name))]
+    if not databases:
+        return set()
+    targets = []
+    for row in active:
+        task = row["id"]
+        targets.append((task, task))
+        # Long conversations may store the live turn under a segment UUID.
+        filename = Path(row["rollout_path"] or "").name
+        prefix, _, segment = filename.removesuffix(".jsonl").rpartition("_")
+        if prefix.endswith("-" + task) and UUID.fullmatch(segment):
+            targets.append((task, segment))
+    try:
+        with closing(read_db(max(databases)[1])) as db:
+            return {row[0] for row in db.execute(query, {"targets": json.dumps(targets)})}
+    except (OSError, sqlite3.Error):
+        return set()  # Older schemas still have rollout markers.
+
+
+def scan(home, question_query=""):
     lock_dir = home / "thread-writer-locks"
     if not lock_dir.is_dir():
         return []
@@ -117,12 +193,7 @@ def scan(home):
     databases = [(int(match[1]), path) for path in home.iterdir() if (match := STATE.fullmatch(path.name))]
     if not databases:
         return []
-    database = max(databases)[1]
-    uri = database.as_uri() + "?mode=ro"
-    # A closed WAL database may lack the sidecars required to open it in read-only mode.
-    if not Path(str(database) + "-wal").exists():
-        uri += "&immutable=1"
-    with closing(sqlite3.connect(uri, uri=True, timeout=0.2)) as db:
+    with closing(read_db(max(databases)[1])) as db:
         db.row_factory = sqlite3.Row
         columns = {row["name"] for row in db.execute("PRAGMA table_info(threads)")}
         if "originator" not in columns:
@@ -162,6 +233,7 @@ def scan(home):
                 WHERE thread_id IN ({params})
             """, ids))
 
+    pending = pending_questions(home, active, question_query)
     result = []
     for row in active:
         if not held(candidates[row["id"]]):
@@ -172,6 +244,8 @@ def scan(home):
             lifecycle = []
         item = {"id": row["id"], "cwd": row["cwd"], "title": (row["title"] or "")[:1024],
                 "activityMs": row["recency"], "records": lifecycle}
+        if row["id"] in pending:
+            item["pendingQuestion"] = True
         if row["id"] in receipts:
             item["unread"] = bool(receipts[row["id"]])
         result.append(item)
@@ -182,6 +256,6 @@ if __name__ == "__main__":
     signal.alarm(3)
     try:
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
-        print(json.dumps(scan(home)))
+        print(json.dumps(scan(home, sys.argv[1] if len(sys.argv) > 1 else "")))
     except (OSError, sqlite3.Error):
         sys.exit(1)

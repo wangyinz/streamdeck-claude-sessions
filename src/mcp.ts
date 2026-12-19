@@ -1,3 +1,5 @@
+import { RolloutQuestions } from "./questions";
+
 // Full rollouts and the WSL helper's redacted markers use the same lifecycle.
 export type McpWait = "prompt" | "inferred";
 const GRACE_MS = 8_000;
@@ -26,6 +28,7 @@ export function isMcpItem(item: Payload["item"]) {
 /** Pair outstanding calls and explicit prompts separately, scoped to one task and turn. */
 export function mcpWait(records: unknown[], started = 0, now = Date.now()): McpWait | undefined {
 	const calls = new Map<string, number>();
+	const questions = new RolloutQuestions();
 	const prompts = new Map<string, string | undefined>();
 	for (const value of records) {
 		const record = value as { timestamp?: string; type?: string; payload?: Payload } | null;
@@ -37,6 +40,7 @@ export function mcpWait(records: unknown[], started = 0, now = Date.now()): McpW
 
 		if ((event && /^(?:task|turn)_(?:started|complete|completed|aborted|failed|interrupted)$/.test(p.type))
 			|| (response && p.type === "message" && p.phase === "final_answer")) {
+			questions.clear();
 			calls.clear();
 			prompts.clear();
 			continue;
@@ -44,6 +48,7 @@ export function mcpWait(records: unknown[], started = 0, now = Date.now()): McpW
 		const at = Date.parse(record?.timestamp ?? "");
 		const valid = at >= started && at <= now;
 		const id = event && isMcpItem(p.item) ? p.item?.id : p.call_id;
+		if (response) questions.observe(p, id, valid);
 		if (event && p.type.startsWith("elicitation_") && p.id != null) {
 			const key = JSON.stringify([p.server_name, p.id]);
 			if (p.type === "elicitation_request" && valid && now - at < 6 * 3_600_000) {
@@ -69,7 +74,7 @@ export function mcpWait(records: unknown[], started = 0, now = Date.now()): McpW
 			: p.type === "mcp_tool_call" || (["function_call", "custom_tool_call"].includes(p.type) && isMcpCall(p));
 		if (opened || (event && p.type === "mcp_tool_call_progress")) calls.set(id, at);
 	}
-	if (prompts.size) return "prompt";
+	if (questions.pending || prompts.size) return "prompt";
 	for (const at of calls.values()) {
 		if (now - at >= GRACE_MS && now - at < EXPIRY_MS) return "inferred";
 	}

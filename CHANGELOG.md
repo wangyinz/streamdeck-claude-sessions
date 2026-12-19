@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.7
+
+- Show confirmed waiting for structured Codex questions on macOS, Windows and WSL.
+- Track unanswered questions across long-running turns and match replies by call ID and question index.
+
 ## 0.3.6
 
 - Track outstanding MCP calls across Codex desktop, linked native CLI tasks and WSL desktop sessions. Distinguish confirmed prompts from slow tool calls.

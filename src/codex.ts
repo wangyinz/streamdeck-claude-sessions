@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { access, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { PENDING_QUESTIONS } from "./questions";
 import { isMcpItem, mcpWait, type McpWait } from "./mcp";
 import { UUID, type SessionStatus } from "./sessions";
 
@@ -9,7 +10,7 @@ const pexec = promisify(execFile);
 const SQLITE = "/usr/bin/sqlite3";
 const READ_LIMIT = 256 * 1024;
 const columnCache = new Map<string, Set<string>>();
-async function tableColumns(db: string, table: "threads" | "thread_turns") {
+async function tableColumns(db: string, table: "threads" | "thread_turns" | "thread_items") {
 	const key = db + ":" + table;
 	let columns = columnCache.get(key);
 	if (!columns) {
@@ -230,6 +231,18 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 					statuses.set(id, status);
 					const at = Number(row.event_time);
 					if (at > 0) activity.set(id, at < 1e12 ? at * 1000 : at);
+				}
+				// Async questions can remain unanswered while hundreds of other items arrive.
+				// The function output only confirms delivery. Match each question index to a user reply.
+				if (columns.has("turn_id") && [...statuses.values()].includes("working")) {
+					try {
+						const items = await tableColumns(history, "thread_items");
+						if (items.has("item_json")) {
+							const targets = [...owner].filter(([, id]) => statuses.get(id) === "working").map(([key, id]) => [id, key]);
+							const sql = PENDING_QUESTIONS.replace(":targets", sqlString(JSON.stringify(targets)));
+							for (const { task } of await query<{ task: string }>(history, sql)) statuses.set(task, "waiting");
+						}
+					} catch (err) { report(`Codex question state unavailable: ${err}`); }
 				}
 			}
 		} catch (err) { report(`Codex turn status unavailable: ${err}`); }

@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as temporary:
             writer = writers.enter_context(path.open("rb"))
             fcntl.flock(writer, fcntl.LOCK_EX)
         result = subprocess.run(
-            [sys.executable, "-I", sys.argv[1]], env={**os.environ, "CODEX_HOME": temporary},
+            [sys.executable, "-I", sys.argv[1], *sys.argv[2:]], env={**os.environ, "CODEX_HOME": temporary},
             check=True, capture_output=True, text=True, timeout=4,
         )
         tasks = json.loads(result.stdout)
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as temporary:
         # markers are needed for the shared TypeScript matcher.
         def probe():
             snapshot = subprocess.run(
-                [sys.executable, "-I", sys.argv[1]], env={**os.environ, "CODEX_HOME": temporary},
+                [sys.executable, "-I", sys.argv[1], *sys.argv[2:]], env={**os.environ, "CODEX_HOME": temporary},
                 check=True, capture_output=True, text=True, timeout=4,
             )
             assert "private" not in snapshot.stdout
@@ -81,4 +81,29 @@ with tempfile.TemporaryDirectory() as temporary:
         append("response_item", type="custom_tool_call_output", call_id="private-call", output="private")
         resumed = probe()
         assert resumed["records"][-1]["payload"]["call_id"] == calls[1]["payload"]["call_id"]
-        print(json.dumps([before, prompt, resumed]))
+        append("response_item", type="function_call", name="request_user_input_async",
+               call_id="private-q", arguments=json.dumps({"questions": [{"title": "private"}]}))
+        append("response_item", type="function_call_output", call_id="private-q", output='{"accepted":true}')
+        delivered = probe()
+        key = json.dumps(["request_user_input_async", "private-q", 0])
+        text = ("<send_user_message_question_reply>\n" + json.dumps([{"questionItemId": key, "answer": "private"}])
+                + "\n</send_user_message_question_reply>\n")
+        append("response_item", type="message", role="user", content=[{"type": "input_text", "text": text}])
+        answered = probe()
+
+        # The current question can be older than both the byte and record limits.
+        rollout.write_text("")
+        append("event_msg", type="turn_started")
+        with sqlite3.connect(home / "thread_history_1.sqlite") as db:
+            db.execute("CREATE TABLE thread_turns(thread_id,turn_id,status,rollout_ordinal)")
+            db.execute("CREATE TABLE thread_items(thread_id,turn_id,item_type,rollout_ordinal,item_json)")
+            db.execute("INSERT INTO thread_turns VALUES (?,'active','inProgress',1)", (ids[0],))
+            db.execute("INSERT INTO thread_items VALUES (?,'active','agentMessage',2,?)",
+                       (ids[0], json.dumps({"id": "private-q", "questions": [{"title": "private"}]})))
+            db.commit()
+            long_wait = probe()
+            db.execute("INSERT INTO thread_items VALUES (?,'active','userMessage',4000,?)",
+                       (ids[0], json.dumps({"content": [{"type": "text", "text": text}]})))
+            db.commit()
+            long_answered = probe()
+        print(json.dumps([before, prompt, resumed, delivered, answered, long_wait, long_answered]))
