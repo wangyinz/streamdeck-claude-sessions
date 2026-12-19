@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+
+- Track MCP approval notices and replies separately from command approvals.
+- Detect a pending Microsoft Edge access check when Codex desktop keeps reporting a running turn without a prompt notification.
+
 ## 0.3.4
 
 - Filter WSL writer locks by Codex desktop task metadata before limiting the results, so active subagents cannot crowd out their parent tasks.

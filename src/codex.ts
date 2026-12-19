@@ -19,7 +19,7 @@ async function tableColumns(db: string, table: "threads" | "thread_turns") {
 	return columns;
 }
 
-export type CodexReference = { id: string; home: string; rollout?: string };
+export type CodexReference = { id: string; home: string; rollout?: string; desktop?: boolean };
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 // Newer Codex splits long tasks into segments: rollout-<time>-<taskId>_<segmentId>.jsonl.
 const ROLLOUT = new RegExp(`^(.*)/sessions/.*/rollout-.*?-(${ID})(?:_(${ID}))?\\.jsonl$`, "i");
@@ -128,6 +128,57 @@ function parseLines(text: string): unknown[] {
 	return text.split("\n").slice(0, -1).flatMap((line) => {
 		try { return [JSON.parse(line)]; } catch { return []; }
 	});
+}
+
+// Computer Use may block on an Edge app-access dialog without a desktop approval notice.
+// This is an inference, not a general inactivity timer. Do not evaluate or retain tool code.
+const EDGE_GRACE_MS = 8_000;
+const EDGE_EXPIRY_MS = 10 * 60_000;
+
+function edgeStateCall(input: string) {
+	if (!/\bawait\s+sky\.get_app_state\s*\(\s*\{/.test(input)) return false;
+	// In an exec envelope the app access must be a Computer Use call, not text in a shell command.
+	if (!/\b(?:tools\.)?mcp__node_repl__js\s*\(|\beval\s*\(\s*load\s*\(/.test(input)) return false;
+	// The app may be passed directly, or as a variable/default argument in a wrapper.
+	return /\bsky\.get_app_state\s*\(\s*\{\s*app\s*:\s*(?:["'](?:com\.microsoft\.edgemac|Microsoft Edge|edge)["']|edge\b)/i.test(input)
+		|| (/\b(?:edge|app)\s*=\s*["'](?:com\.microsoft\.edgemac|Microsoft Edge)["']/i.test(input)
+			&& /\bsky\.get_app_state\s*\(\s*\{\s*app\s*[,}]/.test(input));
+}
+
+export function pendingEdgeAccess(records: unknown[], started: number, now: number): boolean {
+	const openCalls = new Set<string>();
+	for (const value of records) {
+		const record = value as { timestamp?: string; type?: string; payload?: {
+			type?: string; name?: string; call_id?: string; input?: string; phase?: string;
+		} } | null;
+		const p = record?.payload;
+		if (!p) continue;
+		if (record?.type === "event_msg" && /^(?:task|turn)_(?:started|complete|completed|aborted|failed|interrupted)$/.test(p.type ?? "")) {
+			openCalls.clear();
+		}
+		if (record?.type !== "response_item") continue;
+		if (p.type === "message" && p.phase === "final_answer") openCalls.clear();
+		if (!p.call_id) continue;
+		if (p.type === "custom_tool_call_output") openCalls.delete(p.call_id);
+		// "completed" on a custom_tool_call means its input finished streaming, not that the tool returned.
+		if (p.type !== "custom_tool_call" || p.name !== "exec" || typeof p.input !== "string") continue;
+		const at = Date.parse(record.timestamp ?? "");
+		if (at >= started && now - at >= EDGE_GRACE_MS && now - at < EDGE_EXPIRY_MS && edgeStateCall(p.input)) {
+			openCalls.add(p.call_id);
+		}
+	}
+	return openCalls.size > 0;
+}
+
+async function waitingForEdge(path: string, id: string, started: number): Promise<boolean> {
+	if (path.replaceAll("\\", "/").match(ROLLOUT)?.[2] !== id) return false;
+	const file = await open(path, "r");
+	try {
+		const { size } = await file.stat();
+		const tail = Buffer.alloc(Math.min(size, 64 * 1024));
+		const { bytesRead } = await file.read(tail, 0, tail.length, size - tail.length);
+		return pendingEdgeAccess(parseLines(tail.toString("utf8", 0, bytesRead)), started, Date.now());
+	} finally { await file.close(); }
 }
 
 async function readRollout(path: string): Promise<{ metadata?: Metadata; status?: SessionStatus }> {
@@ -248,6 +299,11 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 			if (status === "done" && (read.has(ref.id) || scheduled.has(ref.id.toLowerCase()))) status = "idle";
 			// updated_at changes even when an old chat is merely reloaded by the app.
 			const activityMs = activity.get(ref.id) || meta.recency_ms;
+			if (ref.desktop && rollout && status === "working" && activityMs) {
+				try {
+					if (await waitingForEdge(rollout, ref.id, activityMs)) status = "waiting";
+				} catch { /* A missing or rotating segment must not hide the running task. */ }
+			}
 			result.set(ref.id, { id: ref.id, cwd: meta.cwd, title: meta.title, status,
 				...(activityMs ? { activityMs } : {}), ...(unread.has(ref.id) ? { unread: true } : {}) });
 		}));

@@ -54,3 +54,13 @@ test("desktop approval overrides working only for the correct running turn; cros
 	await appendFile(server, reply(7, 1500));
 	assert.equal((await poll(1600)).status, "working");
 });
+
+test("MCP replies clear only the matching desktop prompt, never another launch or command approval", () => {
+	const prompt = approvals.approvalEvent(request(34).trim().replace("commandExecution", "mcpElicitation"), instance);
+	const command = approvals.approvalEvent(request(34).trim().replace(thread, other), instance);
+	const answer = reply(34, 100).trim().replace("item/commandExecution/requestApproval", "mcpServer/elicitation/request");
+	assert.ok(prompt);
+	const pending = (...events) => [...approvals.pendingApprovals([prompt, command, ...events], at + 200).keys()];
+	assert.deepEqual(pending(approvals.approvalEvent(answer, other)), [thread, other]);
+	assert.deepEqual(pending(approvals.approvalEvent(answer, instance)), [other]);
+});

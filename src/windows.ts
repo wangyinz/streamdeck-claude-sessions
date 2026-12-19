@@ -139,7 +139,7 @@ async function scanNativeWindows(report: (message: string) => void): Promise<Ses
 	if (stderr) report("Windows could not read some process metadata");
 	const { processes, owners } = JSON.parse(stdout.trim()) as { processes: WinProcess[]; owners: Owner[] };
 	const refs = owners.filter(o => UUID.test(o.id) && processes.some(p => p.pid === o.pid && /^codex\.exe$/i.test(p.name)))
-		.map(o => ({ id: o.id, home: codexHome }));
+		.map(o => ({ id: o.id, home: codexHome, desktop: processes.some(p => p.pid === o.pid && /\bapp-server\b/.test(p.command ?? "")) }));
 	const threads = await readCodexThreads(refs, report);
 	return windowsSessions(processes, owners, threads);
 }

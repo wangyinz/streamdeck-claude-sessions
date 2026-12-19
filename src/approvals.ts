@@ -15,11 +15,12 @@ export function approvalEvent(line: string, instance: string): Event | undefined
 	const at = Date.parse(header[1]);
 	if (!Number.isFinite(at)) return;
 	const msg = header[2];
-	const response = /^\[host-app-server-manager\] Sending server response id=(\d+) method=item\/(commandExecution|fileChange|permissions)\/requestApproval(?:\s|$)/.exec(msg);
-	if (response) return { at, key: instance + ":" + response[2] + ":" + response[1] };
-	const request = /^(?:\[electron-message-handler\] )?\[desktop-notifications\] received approval conversationId=(\S+) kind=(commandExecution|fileChange|permissions) (?:.*? )?requestId=(\d+)(?:\s|$)/.exec(msg);
+	const response = /^\[host-app-server-manager\] Sending server response id=(\d+) method=(?:item\/(commandExecution|fileChange|permissions)\/requestApproval|mcpServer\/elicitation\/request)(?:\s|$)/.exec(msg);
+	if (response) return { at, key: instance + ":" + (response[2] ?? "elicitation") + ":" + response[1] };
+	const request = /^(?:\[electron-message-handler\] )?\[desktop-notifications\] received approval conversationId=(\S+) kind=(commandExecution|fileChange|permissions|mcpElicitation|elicitation) (?:.*? )?requestId=(\d+)(?:\s|$)/.exec(msg);
 	if (request && UUID.test(request[1])) {
-		return { at, key: instance + ":" + request[2] + ":" + request[3], thread: request[1] };
+		const kind = request[2] === "mcpElicitation" ? "elicitation" : request[2];
+		return { at, key: instance + ":" + kind + ":" + request[3], thread: request[1] };
 	}
 }
 

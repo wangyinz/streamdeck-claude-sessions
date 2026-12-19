@@ -44,7 +44,9 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 	]);
 	const cwdByPid = parseLsof(cwdOut);
 	const filesByPid = parseLsof(filesOut);
-	const refsByPid = new Map(codex.map((a) => [a.proc.pid, codexReferences(filesByPid.get(a.proc.pid) ?? [])]));
+	const refsByPid = new Map(codex.map(({ proc, source }) => [
+		proc.pid, codexReferences(filesByPid.get(proc.pid) ?? []).map(ref => ({ ...ref, desktop: source === "desktop" })),
+	]));
 	const threads = await readCodexThreads([...refsByPid.values()].flat(), report);
 	const itermTtys = new Set(iterm.keys());
 	const sessions: Session[] = [];

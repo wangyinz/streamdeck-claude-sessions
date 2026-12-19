@@ -117,3 +117,62 @@ test("WAL databases whose -wal/-shm files were removed on close are still read w
 	assert.equal(result.get(id)?.title, "WAL task");
 	assert.deepEqual(readdirSync(home), ["state_5.sqlite"]);
 });
+
+const edgeCode = 'await eval(load("sky"))(`const edge = "com.microsoft.edgemac"; const read = async (app = edge) => (await sky.get_app_state({app, disableDiff:true})).text; await read()`)';
+const accessCall = (at, input = edgeCode) => ({
+	timestamp: new Date(at).toISOString(), type: "response_item",
+	payload: { type: "custom_tool_call", status: "completed", name: "exec", call_id: "edge-check", input },
+});
+const accessReply = (call_id) => ({ type: "response_item", payload: { type: "custom_tool_call_output", call_id } });
+
+test("an outstanding Edge access call waits after the grace period, until its own output or the turn ends", () => {
+	const at = Date.now();
+	const call = accessCall(at);
+	const check = (...records) => c.pendingEdgeAccess([call, ...records], at, at + 30000);
+	assert.equal(c.pendingEdgeAccess([call], at, at + 3000), false);
+	assert.equal(check(accessReply("unrelated")), true);
+	assert.equal(check(accessReply("edge-check")), false);
+	assert.equal(check({ type: "event_msg", payload: { type: "turn_aborted" } }), false);
+	assert.equal(check({ type: "event_msg", payload: { type: "turn_started" } }), false);
+	assert.equal(c.pendingEdgeAccess([call], at + 1, at + 30000), false);
+	assert.equal(c.pendingEdgeAccess([call], at, at + 3600000), false);
+});
+
+test("slow commands, app listings, navigation and message text do not imply an Edge prompt", () => {
+	const now = Date.now();
+	for (const input of [
+		"await tools.exec_command({cmd: 'echo Microsoft Edge'})",
+		'await eval(load("sky"))("await sky.list_apps()")',
+		'await eval(load("sky"))("await sky.click({app:edge, element_index:4})")',
+		'await eval(load("sky"))("await sky.get_app_state({app:other})")',
+		'await tab.goto("https://example.com")',
+	]) {
+		assert.equal(c.pendingEdgeAccess([accessCall(now - 60000, input)], 0, now), false);
+	}
+	assert.equal(c.pendingEdgeAccess([{ type: "response_item", payload: { type: "message", content: edgeCode } }], 0, now), false);
+});
+
+test("a running desktop turn uses only its own segment tail and returns to working after the reply", { skip: process.platform !== "darwin" }, async t => {
+	const home = await mkdtemp(join(tmpdir(), "desktop-edge-"));
+	t.after(() => rm(home, { recursive: true, force: true }));
+	const dir = join(home, "sessions", "2026");
+	await mkdir(dir, { recursive: true });
+	const rollout = join(dir, `rollout-example-${id}_${other}.jsonl`);
+	const now = Date.now();
+	const history = join(home, "thread_history_1.sqlite");
+	execFileSync("/usr/bin/sqlite3", [history, `CREATE TABLE thread_turns (thread_id TEXT,status TEXT,rollout_ordinal INTEGER,started_at INTEGER);
+		INSERT INTO thread_turns VALUES ('${other}','inProgress',5,${Math.floor(now / 1000) - 90});`]);
+	const lines = [
+		{ type: "session_meta", payload: { id, cwd: "/demo", source: "vscode" } },
+		{ type: "response_item", payload: { type: "message", content: "x".repeat(70000) } },
+		accessCall(now - 30000, 'await tools.mcp__node_repl__js({code: `await sky.get_app_state({ app: "Microsoft Edge" })`})'),
+	];
+	const write = async () => writeFile(rollout, lines.map(l => JSON.stringify(l)).join("\n") + "\n");
+	const status = async desktop => (await c.readCodexThreads([{ id, home, rollout, desktop }])).get(id)?.status;
+	await write();
+	assert.equal(await status(false), "working");
+	assert.equal(await status(true), "waiting");
+	lines.push(accessReply("edge-check"));
+	await write();
+	assert.equal(await status(true), "working");
+});

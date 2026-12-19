@@ -2,7 +2,7 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.4 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
+[Download 0.3.5 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
 ## Install
 
@@ -40,6 +40,8 @@ Choose up to four lines in any order. Select **Hide line** to enlarge and recent
 4. **Idle** (grey): no active signal, stopped turns, or already-read/scheduled completions.
 
 Codex desktop can keep a turn marked as running throughout an approval. The plugin matches local approval notices to replies for the same desktop launch, request ID and request type. Only open prompts on the current working turn count. A reply (accept or decline) clears the override; completion never signals waiting. If logs are unavailable, rotated away, or use a different format, the plugin falls back to the turn state. Unmatched notices expire after six hours. The plugin never answers a request.
+
+**Microsoft Edge access:** Some Codex desktop builds log only the reply to a Computer Use permission dialog. On native desktop tasks, the plugin also checks the last 64 KiB of the current rollout for an outstanding Edge app-state call. After eight seconds it infers **Waiting** until the matching call returns, the turn ends, or the ten-minute limit expires. A slow app-state read can look like a permission prompt. This fallback does not apply to ordinary shell commands, page navigation, CLI sessions or the WSL probe. Tool input is matched locally, never executed, saved or logged.
 
 Within a status, recent turns come first. Reloading a writer changes file timestamps but does not count as dialogue. Desktop tasks with known activity older than 24 hours are omitted unless working, waiting or explicitly unread. CLI sessions and tasks without reliable timestamps are retained. Only local loaded desktop tasks count; archived tasks and subagents are excluded. Internal metadata formats can change.
 
