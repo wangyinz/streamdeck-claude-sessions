@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.9
+
+- Show an offline warning when HubDeck loses the plugin connection and a reconnecting warning until a fresh scan completes.
+- Show when the HubDeck summary was last updated.
+
 ## 0.3.8
 
 - Reconnect to HubDeck after a temporary plugin connection drop and resume updating existing tiles.

@@ -2,11 +2,11 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.7 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
+[Download 0.3.9 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
 ## Install
 
-**MasterHUB:** Drop the package on the HubDeck window or import it via **Settings → Plugins**. Assign **Claude Sessions → Agent Session** to a key, then select that key to customize its layout. If you still see the old settings, quit and reopen HubDeck. The plugin automatically reconnects after a temporary connection drop.
+**MasterHUB:** Drop the package on the HubDeck window or import it via **Settings → Plugins**. Assign **Claude Sessions → Agent Session** to a key, then select that key to customize its layout. If you still see the old settings, quit and reopen HubDeck. The plugin automatically reconnects after a temporary connection drop. On compatible HubDeck hosts, the keys show Offline while the connection is down and Reconnecting until a fresh scan completes. If HubDeck itself is unavailable, the last update time on the summary shows when the displayed data was current.
 
 **Elgato Stream Deck:** Open the package and optionally import the bundled Stream Deck + profile.
 
@@ -53,6 +53,6 @@ Within a status, recent turns come first. Reloading a writer changes file timest
 
 Use Node 24 on Windows or Node 20+ on Mac. The WSL probe also works on Node 20. Run `npm ci`, `npm test`, `npm run typecheck` and `npm run package`. The last command builds both entry points, the bundled profile and a local `.streamDeckPlugin` at the repository root. No system zip utility is required. Release packages in `dist/` are snapshots; rebuilding does not overwrite them.
 
-Local data: process names/arguments, terminal titles, Claude PID metadata and Codex task metadata. Reads use local SQLite and bounded rollout fallback. For active desktop tasks the plugin also tails local Codex desktop logs (up to 512 KiB per file per poll, at most 16 files). It caches only file positions, timestamps and identifiers for matching approvals, never command text or decision contents. Settings and key images travel to the host over loopback; there is no telemetry. Protect logs, screenshots and your installed plugin directory when sharing diagnostics.
+Local data: process names/arguments, terminal titles, Claude PID metadata and Codex task metadata. Reads use local SQLite and bounded rollout fallback. For active desktop tasks the plugin also tails local Codex desktop logs (up to 512 KiB per file per poll, at most 16 files). It caches only file positions, timestamps and identifiers for matching approvals, never command text or decision contents. Settings and key images travel to the host over loopback. To display Offline after a WebSocket drop, the plugin reads the local HubDeck API port and access token and uses that API to check the active profile and update its Claude Sessions keys. The token and profile settings stay local and are never logged. There is no telemetry. Protect logs, screenshots and your installed plugin directory when sharing diagnostics.
 
 [MIT](LICENSE) © Alexander Salikov. See [AGENTS.md](AGENTS.md) for development notes.

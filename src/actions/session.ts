@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { codexTaskUrl } from "../codex";
 import type { Session } from "../sessions";
-import { layout, renderSession, renderSummary, type TileSettings } from "../tiles";
+import { layout, renderConnection, renderSession, renderSummary, type TileSettings } from "../tiles";
 import { focusWindows } from "../windows";
 import { createScanner, getItermSessions } from "../scanner";
 
@@ -13,7 +13,7 @@ const pexec = (file: string, args: string[]) => exec(file, args, { timeout: 3000
 // Absolute paths — Stream Deck runs the plugin with a minimal PATH.
 const OSASCRIPT = "/usr/bin/osascript";
 const OPEN = "/usr/bin/open";
-const scanSessions = createScanner((message) => streamDeck.logger.debug(message));
+const newScanner = () => createScanner((message) => streamDeck.logger.debug(message));
 
 /** How often the keys are refreshed from the live process list. */
 const REFRESH_MS = 2000;
@@ -27,7 +27,10 @@ type Binding = { kind: "session"; session?: Session } | { kind: "summary"; tap: 
 export class SessionSlot extends SingletonAction {
 	private timer?: ReturnType<typeof setInterval>;
 	private debounce?: ReturnType<typeof setTimeout>;
-	private refreshing = false;
+	private generation = 0;
+	private refreshing?: number;
+	private connection: "online" | "offline" | "reconnecting" | "scanFailed" = "online";
+	private scanSessions = newScanner();
 	private dirty = false;
 	private settings = new Map<string, TileSettings>();
 	private displayed = new Map<string, Binding>();
@@ -36,6 +39,9 @@ export class SessionSlot extends SingletonAction {
 	override onWillAppear(ev: WillAppearEvent): void {
 		this.ensureTimer();
 		this.remember(ev);
+		if (this.connection === "reconnecting" && ev.action.isKey()) {
+			void this.paintConnection([ev.action], "reconnecting");
+		}
 	}
 
 	override onDidReceiveSettings(ev: DidReceiveSettingsEvent): void {
@@ -55,12 +61,37 @@ export class SessionSlot extends SingletonAction {
 		this.scheduleRefresh();
 	}
 
+	/** Drop input bindings immediately and return the affected keys for the independent HubDeck API. */
+	hostConnectionChanged(state: "offline" | "reconnecting") {
+		this.generation++;
+		this.connection = state;
+		this.dirty = false;
+		this.displayed.clear();
+		const keys = [...keysByDevice(this.actions).values()].flat();
+		if (state === "reconnecting") {
+			this.scanSessions = newScanner();
+			void this.paintConnection(keys, "reconnecting");
+			void this.refresh();
+		}
+		return keys.map(key => ({ device: key.device.id, context: key.id }));
+	}
+
+	private async paintConnection(keys: KeyAction[], state: "reconnecting" | "scanFailed"): Promise<void> {
+		const image = toDataUri(renderConnection(state));
+		await Promise.all(keys.map(async key => {
+			try { await key.setImage(image); }
+			catch (err) { streamDeck.logger.error(`set connection image failed: ${err}`); }
+		}));
+	}
+
 	private scheduleRefresh(): void {
 		clearTimeout(this.debounce);
 		this.debounce = setTimeout(() => void this.refresh(), 130);
 	}
 
 	override async onKeyDown(ev: KeyDownEvent): Promise<void> {
+		const generation = this.generation;
+		if (this.connection !== "online") return;
 		const device = ev.action.device;
 		const keys = keysByDevice(this.actions).get(device.id) ?? [];
 		const i = keys.findIndex(k => k.id === ev.action.id);
@@ -88,7 +119,8 @@ export class SessionSlot extends SingletonAction {
 		}
 		if (!target) return ev.action.showAlert();
 		try {
-			const live = (await scanSessions()).find(s => s.id === target.id);
+			const live = (await this.scanSessions()).find(s => s.id === target.id);
+			if (generation !== this.generation) return;
 			if (!live || (binding?.kind === "summary" && live.status !== "waiting")) return ev.action.showAlert();
 			if (process.platform === "win32") {
 				if (!await focusWindows(live)) await ev.action.showAlert();
@@ -103,7 +135,7 @@ export class SessionSlot extends SingletonAction {
 
 	/** The property inspector polls for status (version is read by the PI from its connection info). */
 	override async onSendToPlugin(ev?: { action: { id: string } }): Promise<void> {
-		const status = await pluginStatus();
+		const status = await pluginStatus(this.scanSessions);
 		const binding = ev && this.displayed.get(ev.action.id);
 		await streamDeck.ui.sendToPropertyInspector(binding ? { ...status, summary: binding.kind === "summary" } : status);
 	}
@@ -114,25 +146,34 @@ export class SessionSlot extends SingletonAction {
 	}
 
 	private async refresh(): Promise<void> {
-		if (this.refreshing) { this.dirty = true; return; }
-		this.refreshing = true;
-		try { await this.refreshKeys(); }
+		if (this.connection === "offline") return;
+		const generation = this.generation;
+		if (this.refreshing === generation) { this.dirty = true; return; }
+		this.refreshing = generation;
+		try { await this.refreshKeys(generation); }
 		finally {
-			this.refreshing = false;
-			if (this.dirty) { this.dirty = false; this.scheduleRefresh(); }
+			if (this.refreshing === generation) this.refreshing = undefined;
+			if (generation === this.generation && this.dirty) { this.dirty = false; this.scheduleRefresh(); }
 		}
 	}
 
-	private async refreshKeys(): Promise<void> {
-		// Group this action's visible keys by device, each sorted into reading order.
-		if (!keysByDevice(this.actions).size) return; // not shown anywhere — skip the scan entirely
+	private async refreshKeys(generation: number): Promise<void> {
+		if (!keysByDevice(this.actions).size) return;
 
-		let sessions: Session[] = [];
+		let sessions: Session[];
 		try {
-			sessions = await scanSessions();
+			sessions = await this.scanSessions();
 		} catch (err) {
 			streamDeck.logger.error(`scan failed: ${err}`);
+			if (generation === this.generation) {
+				this.connection = "scanFailed";
+				this.displayed.clear();
+				await this.paintConnection([...keysByDevice(this.actions).values()].flat(), "scanFailed");
+			}
+			return;
 		}
+		if (generation !== this.generation) return;
+		const updatedAt = new Date();
 
 		// Use current settings and key order even if the user edited them during the scan.
 		for (const [device, keys] of keysByDevice(this.actions)) {
@@ -141,11 +182,13 @@ export class SessionSlot extends SingletonAction {
 			this.pages.set(device, plan.page);
 			for (const [i, key] of keys.entries()) {
 				const slot = plan.slots[i], config = configs[i];
-				const svg = slot === null ? renderSummary(sessions, config, plan)
+				const svg = slot === null ? renderSummary(sessions, config, plan, key.device.name === "HubDeck" ? updatedAt : undefined)
 					: renderSession(sessions[slot], config, slot, sessions.length);
 				try {
 					await key.setTitle("");
+					if (generation !== this.generation) return;
 					await key.setImage(toDataUri(svg));
+					if (generation !== this.generation) return;
 					this.displayed.set(key.id, slot === null
 						? { kind: "summary", tap: config.summaryTap, pages: plan.pages, waiting: sessions.find(s => s.status === "waiting") }
 						: { kind: "session", session: sessions[slot] });
@@ -154,6 +197,7 @@ export class SessionSlot extends SingletonAction {
 				}
 			}
 		}
+		if (generation === this.generation) this.connection = "online";
 	}
 }
 
@@ -191,7 +235,7 @@ function keysByDevice(actions: Iterable<{ isKey(): boolean }>): Map<string, KeyA
 }
 
 /** The PI only needs iTerm2 automation when CLI sessions are present. */
-async function pluginStatus(): Promise<{ sessions: number; claude: number; codexCli: number; codexDesktop: number; itermOk: boolean; error?: string }> {
+async function pluginStatus(scanSessions: ReturnType<typeof newScanner>): Promise<{ sessions: number; claude: number; codexCli: number; codexDesktop: number; itermOk: boolean; error?: string }> {
 	try {
 		const sessions = await scanSessions();
 		const cli = process.platform === "win32" ? [] : sessions.filter((s) => s.source === "cli");

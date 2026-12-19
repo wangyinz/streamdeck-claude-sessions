@@ -54,7 +54,7 @@ function format(rows: string[], values: Record<string, string | number>, accents
 	});
 }
 
-export function renderSummary(sessions: Session[], settings: TileSettings, plan: ReturnType<typeof layout>): string {
+export function renderSummary(sessions: Session[], settings: TileSettings, plan: ReturnType<typeof layout>, updatedAt?: Date): string {
 	const count = (status: SessionStatus) => sessions.filter(s => s.status === status).length;
 	const working = count("working"), waiting = count("waiting");
 	const claude = sessions.filter(s => s.provider === "claude").length;
@@ -66,7 +66,10 @@ export function renderSummary(sessions: Session[], settings: TileSettings, plan:
 		hidden: plan.hidden, page: plan.page + 1, pages: plan.pages,
 	};
 	const accent = waiting ? colors.waiting : working ? colors.working : colors.idle;
-	return card(format(rowsFor(settings, true), values, colors), accent, 0);
+	const footer = updatedAt && new Intl.DateTimeFormat(undefined, {
+		hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+	}).format(updatedAt);
+	return card(format(rowsFor(settings, true), values, colors), accent, 0, footer && `Updated ${footer}`);
 }
 
 export function renderSession(s: Session | undefined, settings: TileSettings, index: number, total: number): string {
@@ -82,18 +85,25 @@ export function renderSession(s: Session | undefined, settings: TileSettings, in
 	return card(lines, colors[s.status], lines.length > 1 ? 1 : 0);
 }
 
-function card(lines: Line[], accent: string, emphasis: number): string {
+export function renderConnection(state: "offline" | "reconnecting" | "scanFailed"): string {
+	const accent = "#f87171";
+	const text = { offline: "Offline", reconnecting: "Reconnecting", scanFailed: "Scan failed" }[state];
+	return card([{ text, color: accent }], accent, 0);
+}
+
+function card(lines: Line[], accent: string, emphasis: number, footer?: string): string {
 	// Only visible, populated rows share the height below the status bar.
 	const count = lines.length;
 	const content = lines.map(({ text, color }, i) => {
 		const primary = i === emphasis;
 		const maxSize = emphasis < 0 ? 23 : (primary ? 100 : 80) / count;
 		const fitted = fit(text, maxSize, count);
-		const y = 10 + (i + 0.5) * 130 / count + fitted.size * 0.34;
+		const y = 10 + (i + 0.5) * (footer ? 111 : 130) / count + fitted.size * 0.34;
 		return `<text transform="translate(72 ${y}) scale(${fitted.scale} 1)" font-size="${fitted.size}" font-weight="${primary ? 700 : 600}" fill="${color}">${fitted.text}</text>`;
 	});
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144" font-family="Arial,Helvetica,sans-serif" text-anchor="middle">
-<rect width="144" height="144" rx="14" fill="#0e1726"/><rect width="144" height="8" fill="${accent}"/>${content.join("")}</svg>`;
+<rect width="144" height="144" rx="14" fill="#0e1726"/><rect width="144" height="8" fill="${accent}"/>${content.join("")}${footer
+		? `<text x="72" y="138" font-size="12" fill="#aab7cb">${footer}</text>` : ""}</svg>`;
 }
 
 /** Estimate bold glyph widths in ems. Reserve full space for CJK and the ellipsis. */

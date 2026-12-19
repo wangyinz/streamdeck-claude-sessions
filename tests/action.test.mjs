@@ -10,7 +10,7 @@ import { directory } from "./runtime.mjs";
 writeFileSync(join(directory, "action-boundary.mjs"), `
 import { promisify } from 'node:util';
 export const state = { sessions: [], commands: [], profiles: [], itermCalls: 0 };
-export const createScanner = () => async () => state.sessions;
+export const createScanner = () => async () => state.scan ? state.scan() : state.sessions;
 export const getItermSessions = async () => { state.itermCalls++; return new Map(); };
 export const execFile = Object.assign(() => {}, { [promisify.custom]: async (file, args) => {
 	state.commands.push({ file, args }); return { stdout: 'ok' };
@@ -112,4 +112,53 @@ test("desktop-only inspector counts work without iTerm2 Automation", async () =>
 	await action.onSendToPlugin();
 	assert.equal(state.itermCalls, 0);
 	assert.deepEqual(state.inspector, { sessions: 1, claude: 0, codexCli: 0, codexDesktop: 1, itermOk: true });
+});
+
+test("HubDeck keeps the reconnecting tile and ignores stale input until a new scan completes", async t => {
+	const action = setup([desktop], 2);
+	for (const key of action.actions) key.device.name = "HubDeck";
+	const [summary, session] = action.actions;
+	await action.refresh();
+	assert.match(summary.svg, /Updated [^<]+/);
+	assert.match(session.svg, /Task title/);
+
+	let finishPrevious;
+	state.scan = () => new Promise(resolve => { finishPrevious = resolve; });
+	t.after(() => { delete state.scan; });
+	const staleRefresh = action.refresh();
+	action.hostConnectionChanged("offline");
+
+	let finishRecovery;
+	state.scan = () => new Promise(resolve => { finishRecovery = resolve; });
+	action.hostConnectionChanged("reconnecting");
+	assert.match(summary.svg, /Reconnecting/);
+	assert.match(session.svg, /Reconnecting/);
+
+	finishPrevious([desktop]);
+	await staleRefresh;
+	assert.match(session.svg, /Reconnecting/);
+	await action.onKeyDown({ action: session });
+	assert.deepEqual(state.commands, []);
+
+	const painted = new Promise(resolve => {
+		const setImage = session.setImage.bind(session);
+		session.setImage = async image => { await setImage(image); resolve(); };
+	});
+	finishRecovery([{ ...desktop, detail: "Fresh session" }]);
+	await painted;
+	assert.match(session.svg, /Fresh session/);
+	assert.match(summary.svg, /Updated [^<]+/);
+});
+
+test("a failed refresh replaces the prior HubDeck session image and disables its binding", async t => {
+	const action = setup([desktop], 2);
+	await action.refresh();
+	const session = action.actions[1];
+	assert.match(session.svg, /Task title/);
+	state.scan = async () => { throw new Error("mock scan error"); };
+	t.after(() => { delete state.scan; });
+	await action.refresh();
+	assert.match(session.svg, /Scan failed/);
+	await action.onKeyDown({ action: session });
+	assert.deepEqual(state.commands, []);
 });
