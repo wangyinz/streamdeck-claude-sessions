@@ -99,7 +99,7 @@ export async function windowsSessions(rows: WinProcess[], owners: Owner[], threa
 			windowPid: window?.pid, tty: window?.name.replace(/\.exe$/i, "") ?? "", cwd,
 			project: win32.basename(cwd) || provider,
 			detail: thread?.title || metadata.name || detailFromArgs(proc.args, provider),
-			status: thread?.status ?? metadata.status ?? "idle", threadId, activityMs: thread?.activityMs,
+			status: thread?.status ?? metadata.status ?? "idle", inferredWait: thread?.inferredWait, threadId, activityMs: thread?.activityMs,
 		});
 	}
 	// A foreground Windows Terminal title belongs to one tab. Never apply it to several sessions.
@@ -112,6 +112,7 @@ export async function windowsSessions(rows: WinProcess[], owners: Owner[], threa
 		}
 		const tab = { name: win.title || "", processing: false };
 		const status = statusFromTab(tab, session.provider);
+		if (needsAction(tab)) session.inferredWait = false;
 		if (needsAction(tab) || status !== "idle" && session.status === "idle") session.status = status;
 		if (!session.detail && !needsAction(tab)) session.detail = cleanTabName(tab.name);
 	}
@@ -122,15 +123,14 @@ export async function windowsSessions(rows: WinProcess[], owners: Owner[], threa
 		result.push({
 			id: `codex:desktop:${id}`, provider: "codex", source: "desktop", pid,
 			tty: "", cwd: thread.cwd, project: win32.basename(thread.cwd) || "codex", detail: thread.title,
-			status: thread.status ?? "idle", threadId: id, activityMs: thread.activityMs, unread: thread.unread,
+			status: thread.status ?? "idle", inferredWait: thread.inferredWait, threadId: id, activityMs: thread.activityMs, unread: thread.unread,
 		});
 	}
-	await applyDesktopApprovals(result, new Map(rows.map(p => [p.pid, p.ppid])));
 	return visibleSessions(result);
 }
 
 const psArgs = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
-async function scanNativeWindows(report: (message: string) => void): Promise<Session[]> {
+async function scanNativeWindows(report: (message: string) => void) {
 	const script = await readFile(join(helper, "scan.ps1"), "utf8");
 	const { stdout, stderr } = await exec(powershell, [...psArgs, script], {
 		windowsHide: true, timeout: 7000, maxBuffer: 8 * 1024 * 1024,
@@ -139,22 +139,34 @@ async function scanNativeWindows(report: (message: string) => void): Promise<Ses
 	if (stderr) report("Windows could not read some process metadata");
 	const { processes, owners } = JSON.parse(stdout.trim()) as { processes: WinProcess[]; owners: Owner[] };
 	const refs = owners.filter(o => UUID.test(o.id) && processes.some(p => p.pid === o.pid && /^codex\.exe$/i.test(p.name)))
-		.map(o => ({ id: o.id, home: codexHome, desktop: processes.some(p => p.pid === o.pid && /\bapp-server\b/.test(p.command ?? "")) }));
+		.map(o => ({ id: o.id, home: codexHome }));
 	const threads = await readCodexThreads(refs, report);
-	return windowsSessions(processes, owners, threads);
+	return { processes, sessions: await windowsSessions(processes, owners, threads) };
 }
 
 export async function scanWindows(report: (message: string) => void): Promise<Session[]> {
-	const [native, wsl] = await Promise.all([
-		scanNativeWindows(report).catch(() => { report("Native Windows session scan unavailable"); return []; }),
+	const [{ processes, sessions }, wsl] = await Promise.all([
+		scanNativeWindows(report).catch(() => { report("Native Windows session scan unavailable"); return { processes: [], sessions: [] }; }),
 		scanWsl(system, helper, report).catch(() => { report("WSL Codex desktop scan unavailable"); return []; }),
 	]);
-	const seen = new Set(native.map(session => session.id));
-	return visibleSessions([...native, ...wsl.filter(session => {
-		if (seen.has(session.id)) return false;
-		seen.add(session.id);
-		return true;
-	})]);
+	return mergeWindowsSessions(sessions, wsl, processes);
+}
+
+/** WSL task IDs live in the Windows desktop UI, but their Linux PIDs do not. */
+export async function mergeWindowsSessions(native: Session[], wsl: Session[], processes: WinProcess[], roots?: string[]): Promise<Session[]> {
+	const merged = new Map(native.map(s => [s.id, s]));
+	for (const task of wsl) {
+		const existing = merged.get(task.id);
+		if (!existing) merged.set(task.id, task);
+		else if (existing.status === "working" && task.status === "waiting" && (task.activityMs ?? 0) >= (existing.activityMs ?? 0)) {
+			existing.status = task.status;
+			existing.inferredWait = task.inferredWait;
+		}
+	}
+	const sessions = [...merged.values()];
+	const hosts = processes.filter(p => /^(codex|chatgpt)\.exe$/i.test(p.name)).map(p => p.pid);
+	await applyDesktopApprovals(sessions, new Map(processes.map(p => [p.pid, p.ppid])), Date.now(), roots, hosts);
+	return visibleSessions(sessions);
 }
 
 export async function focusWindows(session: Session): Promise<boolean> {

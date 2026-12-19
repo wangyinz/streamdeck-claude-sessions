@@ -51,3 +51,34 @@ with tempfile.TemporaryDirectory() as temporary:
         assert tasks == [{"id": ids[0], "cwd": "/tmp/project", "title": "Task",
                           "activityMs": 15, "unread": False,
                           "records": [{"type": "event_msg", "payload": {"type": "turn_started"}}]}]
+
+        # Cross the same process boundary as wsl.exe; only timestamps, aliases and lifecycle
+        # markers are needed for the shared TypeScript matcher.
+        def probe():
+            snapshot = subprocess.run(
+                [sys.executable, "-I", sys.argv[1]], env={**os.environ, "CODEX_HOME": temporary},
+                check=True, capture_output=True, text=True, timeout=4,
+            )
+            assert "private" not in snapshot.stdout
+            return json.loads(snapshot.stdout)[0]
+
+        def append(kind, **payload):
+            with rollout.open("a") as file:
+                file.write(json.dumps({"type": kind, "timestamp": "2026-01-01T00:00:00.000Z", "payload": payload}) + "\n")
+
+        rollout.write_text("")
+        append("event_msg", type="turn_started")
+        append("response_item", type="custom_tool_call", name="exec", call_id="private-call",
+               input='await tools.mcp__private__save({text: "private"})')
+        append("response_item", type="function_call", name="mcp__private__search", call_id="private-other")
+        append("response_item", type="function_call_output", call_id="private-other", output="private")
+        before = probe()
+        calls = before["records"]
+        assert calls[1]["payload"]["mcp"] and calls[2]["payload"]["mcp"]
+        assert calls[1]["payload"]["call_id"] != calls[2]["payload"]["call_id"] == calls[3]["payload"]["call_id"]
+        append("event_msg", type="elicitation_request", id=0, server_name="private", call_id="private-call", request="private")
+        prompt = probe()
+        append("response_item", type="custom_tool_call_output", call_id="private-call", output="private")
+        resumed = probe()
+        assert resumed["records"][-1]["payload"]["call_id"] == calls[1]["payload"]["call_id"]
+        print(json.dumps([before, prompt, resumed]))

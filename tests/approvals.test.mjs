@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { approvals, directory, sessions, tiles } from "./runtime.mjs";
+import { approvals, directory, sessions, tiles, windows, wsl } from "./runtime.mjs";
 
 const thread = "11111111-0000-4000-8000-000000000001";
 const other = "22222222-0000-4000-8000-000000000002";
@@ -63,4 +63,24 @@ test("MCP replies clear only the matching desktop prompt, never another launch o
 	const pending = (...events) => [...approvals.pendingApprovals([prompt, command, ...events], at + 200).keys()];
 	assert.deepEqual(pending(approvals.approvalEvent(answer, other)), [thread, other]);
 	assert.deepEqual(pending(approvals.approvalEvent(answer, instance)), [other]);
+});
+
+test("a WSL conversation matches a live Windows UI launch, not an unrelated Linux PID", async () => {
+	const now = Date.now();
+	const today = new Date(now).toISOString().slice(0, 10);
+	const root = join(directory, "host");
+	const folder = join(root, ...today.split("-"));
+	await mkdir(folder, { recursive: true });
+	const log = join(folder, `codex-desktop-${instance}-123-t0-i1-000000-0.log`);
+	const ms = now - at - 10000;
+	await writeFile(log, request(7, ms).replace("commandExecution", "mcpElicitation"));
+	const poll = async pid => {
+		const tasks = wsl.wslSessions([{ id: thread, cwd: "/demo", activityMs: now - 20000,
+			records: [{ type: "event_msg", payload: { type: "turn_started" } }] }]);
+		return (await windows.mergeWindowsSessions([], tasks, [{ name: "Codex.exe", pid, ppid: 1 }], [root]))[0];
+	};
+	assert.equal((await poll(999)).status, "working");
+	assert.equal((await poll(123)).status, "waiting");
+	await appendFile(log, reply(7, ms + 100).replace("item/commandExecution/requestApproval", "mcpServer/elicitation/request"));
+	assert.equal((await poll(123)).status, "working");
 });

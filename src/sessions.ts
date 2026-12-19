@@ -12,6 +12,7 @@ export type Session = {
 	project: string;
 	detail: string;
 	status: SessionStatus;
+	inferredWait?: boolean;
 	threadId?: string;
 	windowPid?: number;
 	activityMs?: number;
@@ -22,7 +23,8 @@ export function visibleSessions(sessions: Session[], now = Date.now()): Session[
 	const priority = { waiting: 0, working: 1, done: 2, idle: 3 };
 	return sessions.filter(s => s.source !== "desktop" || s.status === "working" || s.status === "waiting" || s.unread ||
 		!s.activityMs || now - s.activityMs < 24 * 60 * 60 * 1000)
-		.sort((a, b) => priority[a.status] - priority[b.status] || (b.activityMs ?? 0) - (a.activityMs ?? 0)
+		.sort((a, b) => priority[a.status] - priority[b.status] || Number(!!a.inferredWait) - Number(!!b.inferredWait)
+			|| (b.activityMs ?? 0) - (a.activityMs ?? 0)
 			|| a.project.localeCompare(b.project) || a.provider.localeCompare(b.provider) || a.pid - b.pid || a.id.localeCompare(b.id));
 }
 

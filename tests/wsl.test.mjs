@@ -25,9 +25,13 @@ test("maps WSL metadata to a focusable Codex desktop tile", () => {
 	assert.equal(wsl.wslSessions([{ ...task, id: "invalid" }]).length, 0);
 });
 
-test("the WSL probe emits live desktop tasks only", { skip: process.platform !== "linux" }, () => {
+test("the WSL probe emits live desktop tasks only", { skip: process.platform === "win32" }, () => {
 	const root = fileURLToPath(new URL("../", import.meta.url));
 	const probe = fileURLToPath(new URL("../com.salikov.claude-sessions.sdPlugin/windows/scan-wsl.py", import.meta.url));
-	const result = spawnSync("/usr/bin/python3", ["-I", "tests/wsl-probe.py", probe], { cwd: root, encoding: "utf8", timeout: 5000 });
+	const result = spawnSync(process.platform === "linux" ? "/usr/bin/python3" : "python3", ["-I", "tests/wsl-probe.py", probe], { cwd: root, encoding: "utf8", timeout: 5000 });
 	assert.equal(result.status, 0, result.stderr || result.error?.message);
+	const now = Date.parse("2026-01-01T00:00:20Z");
+	const states = JSON.parse(result.stdout).map(task => wsl.wslSessions([task], now)[0]);
+	assert.deepEqual(states.map(s => s.status), ["waiting", "waiting", "working"]);
+	assert.deepEqual(states.map(s => s.inferredWait), [true, false, false]);
 });

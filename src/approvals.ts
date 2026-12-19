@@ -93,8 +93,8 @@ async function readEvents({ path, instance }: Log, now: number): Promise<Event[]
 }
 
 /** Decorate only the active desktop turn whose app-server parent owns this log set. */
-export async function applyDesktopApprovals(sessions: Session[], parents: Map<number, number>, now = Date.now(), roots = logRoots()): Promise<void> {
-	const running = sessions.filter(s => s.source === "desktop" && s.provider === "codex" && s.status === "working" && s.threadId);
+export async function applyDesktopApprovals(sessions: Session[], parents: Map<number, number>, now = Date.now(), roots = logRoots(), wslHosts: number[] = []): Promise<void> {
+	const running = sessions.filter(s => s.source === "desktop" && s.provider === "codex" && (s.status === "working" || s.inferredWait) && s.threadId);
 	if (!running.length) { cursors.clear(); return; }
 	const dates = [now, now - 86400000];
 	const logs = (await Promise.all(roots.flatMap(root => dates.map(day => logFiles(root, day))))).flat();
@@ -103,21 +103,30 @@ export async function applyDesktopApprovals(sessions: Session[], parents: Map<nu
 		// Today's logs are listed first. Ignore previous launches if the OS reused a PID.
 		if (!instances.has(log.pid)) instances.set(log.pid, log.instance);
 	}
+	const wslInstances = new Set(wslHosts.map(pid => instances.get(pid)).filter((id): id is string => !!id));
 	const live = new Set(running.map(s => instances.get(parents.get(s.pid) ?? -1)));
+	if (running.some(s => s.pid === 0)) for (const id of wslInstances) live.add(id);
 	const files = logs.filter(f => live.has(f.instance)).slice(0, 16);
 	const paths = new Set(files.map(f => f.path));
 	for (const path of cursors.keys()) if (!paths.has(path)) cursors.delete(path);
 	const events = await Promise.all(files.map(f => readEvents(f, now).catch(() => undefined)));
 	if (events.some(e => !e)) return; // log rotation or inaccessible response file: fall back to normal status
 	const byInstance = new Map<string, Map<string, number>>();
-	for (const session of running) {
-		const instance = instances.get(parents.get(session.pid) ?? -1);
+	for (const instance of live) {
 		if (!instance) continue;
-		if (!byInstance.has(instance)) {
-			const matching = files.flatMap((f, i) => f.instance === instance ? events[i]! : []);
-			byInstance.set(instance, pendingApprovals(matching, now));
+		const matching = files.flatMap((f, i) => f.instance === instance ? events[i]! : []);
+		byInstance.set(instance, pendingApprovals(matching, now));
+	}
+	for (const session of running) {
+		const parent = instances.get(parents.get(session.pid) ?? -1);
+		// Match by exact thread ID within a live Windows launch; never compare WSL and host PIDs.
+		for (const instance of session.pid === 0 ? wslInstances : [parent]) {
+			const since = instance && byInstance.get(instance)?.get(session.threadId!);
+			if (since && since >= (session.activityMs ?? 0)) {
+				session.status = "waiting";
+				session.inferredWait = false;
+				break;
+			}
 		}
-		const since = byInstance.get(instance)!.get(session.threadId!);
-		if (since && since >= (session.activityMs ?? 0)) session.status = "waiting";
 	}
 }

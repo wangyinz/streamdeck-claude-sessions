@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { codex as c } from "./runtime.mjs";
+import { codex as c, mcp } from "./runtime.mjs";
 
 const id = "01a07889-6539-7010-a42b-51c3b91f22e2";
 const other = "01a0788a-a854-72b1-ac71-1e46b4a854a6";
@@ -128,28 +128,28 @@ const accessReply = (call_id) => ({ type: "response_item", payload: { type: "cus
 test("an outstanding Edge access call waits after the grace period, until its own output or the turn ends", () => {
 	const at = Date.now();
 	const call = accessCall(at);
-	const check = (...records) => c.pendingEdgeAccess([call, ...records], at, at + 30000);
-	assert.equal(c.pendingEdgeAccess([call], at, at + 3000), false);
+	const check = (...records) => !!mcp.mcpWait([call, ...records], at, at + 30000);
+	assert.equal(mcp.mcpWait([accessCall(at, 'await eval(load("sky"))("await sky.get_app_state({app:other})")')], at, at + 30000), "inferred");
+	assert.equal(!!mcp.mcpWait([call], at, at + 3000), false);
 	assert.equal(check(accessReply("unrelated")), true);
 	assert.equal(check(accessReply("edge-check")), false);
 	assert.equal(check({ type: "event_msg", payload: { type: "turn_aborted" } }), false);
 	assert.equal(check({ type: "event_msg", payload: { type: "turn_started" } }), false);
-	assert.equal(c.pendingEdgeAccess([call], at + 1, at + 30000), false);
-	assert.equal(c.pendingEdgeAccess([call], at, at + 3600000), false);
+	assert.equal(!!mcp.mcpWait([call], at + 1, at + 30000), false);
+	assert.equal(!!mcp.mcpWait([call], at, at + 3600000), false);
 });
 
-test("slow commands, app listings, navigation and message text do not imply an Edge prompt", () => {
+test("slow commands, app listings, navigation and message text are not MCP calls", () => {
 	const now = Date.now();
 	for (const input of [
 		"await tools.exec_command({cmd: 'echo Microsoft Edge'})",
 		'await eval(load("sky"))("await sky.list_apps()")',
 		'await eval(load("sky"))("await sky.click({app:edge, element_index:4})")',
-		'await eval(load("sky"))("await sky.get_app_state({app:other})")',
 		'await tab.goto("https://example.com")',
 	]) {
-		assert.equal(c.pendingEdgeAccess([accessCall(now - 60000, input)], 0, now), false);
+		assert.equal(!!mcp.mcpWait([accessCall(now - 60000, input)], 0, now), false);
 	}
-	assert.equal(c.pendingEdgeAccess([{ type: "response_item", payload: { type: "message", content: edgeCode } }], 0, now), false);
+	assert.equal(!!mcp.mcpWait([{ type: "response_item", payload: { type: "message", content: edgeCode } }], 0, now), false);
 });
 
 test("a running desktop turn uses only its own segment tail and returns to working after the reply", { skip: process.platform !== "darwin" }, async t => {
@@ -168,11 +168,10 @@ test("a running desktop turn uses only its own segment tail and returns to worki
 		accessCall(now - 30000, 'await tools.mcp__node_repl__js({code: `await sky.get_app_state({ app: "Microsoft Edge" })`})'),
 	];
 	const write = async () => writeFile(rollout, lines.map(l => JSON.stringify(l)).join("\n") + "\n");
-	const status = async desktop => (await c.readCodexThreads([{ id, home, rollout, desktop }])).get(id)?.status;
+	const status = async () => (await c.readCodexThreads([{ id, home, rollout }])).get(id)?.status;
 	await write();
-	assert.equal(await status(false), "working");
-	assert.equal(await status(true), "waiting");
+	assert.equal(await status(), "waiting");
 	lines.push(accessReply("edge-check"));
 	await write();
-	assert.equal(await status(true), "working");
+	assert.equal(await status(), "working");
 });

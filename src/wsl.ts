@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import { promisify } from "node:util";
+import { mcpWait } from "./mcp";
 import { rolloutStatus } from "./codex";
 import { UUID, type Session } from "./sessions";
 
@@ -21,16 +22,19 @@ export function runningDistros(raw: Buffer): string[] {
 			&& !/^docker-desktop(?:-data)?$/i.test(name)))].slice(0, 8);
 }
 
-export function wslSessions(tasks: Task[]): Session[] {
+export function wslSessions(tasks: Task[], now = Date.now()): Session[] {
 	return tasks.flatMap(task => {
 		if (!task || typeof task.id !== "string" || !UUID.test(task.id) || typeof task.cwd !== "string") return [];
 		const threadId = task.id.toLowerCase();
-		const status = Array.isArray(task.records) ? rolloutStatus(task.records) : undefined;
+		const records = Array.isArray(task.records) ? task.records : [];
+		const activityMs = typeof task.activityMs === "number" ? task.activityMs : undefined;
+		const status = rolloutStatus(records);
+		const wait = status === "working" ? mcpWait(records, activityMs, now) : undefined;
 		return [{
 			id: `codex:desktop:${threadId}`, provider: "codex", source: "desktop", pid: 0, tty: "", threadId,
 			cwd: task.cwd, project: posix.basename(task.cwd) || "codex", detail: task.title || "",
-			status: status === "done" && task.unread === false ? "idle" : status ?? "idle",
-			activityMs: typeof task.activityMs === "number" ? task.activityMs : undefined,
+			status: wait ? "waiting" : status === "done" && task.unread === false ? "idle" : status ?? "idle",
+			inferredWait: wait === "inferred", activityMs,
 			unread: task.unread === true,
 		}];
 	});

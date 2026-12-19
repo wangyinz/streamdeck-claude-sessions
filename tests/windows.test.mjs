@@ -25,6 +25,16 @@ test("native PowerShell snapshot, ownership query and read-only task metadata", 
 	db.close();
 	const loaded = await codex.readCodexThreads([{ id, home: directory }]);
 	assert.equal(loaded.get(id)?.title, "Demo");
+	const folderRoot = join(directory, "sessions", "2026");
+	const { mkdirSync, writeFileSync, appendFileSync } = await import("node:fs");
+	mkdirSync(folderRoot, { recursive: true });
+	const rollout = join(folderRoot, `rollout-demo-${id}.jsonl`);
+	const record = payload => JSON.stringify({ type: "response_item", timestamp: new Date(Date.now() - 30000).toISOString(), payload }) + "\n";
+	writeFileSync(rollout, record({ type: "function_call", namespace: "mcp__calendar", name: "add", call_id: "a" }));
+	const scan = async () => (await codex.readCodexThreads([{ id, home: directory, rollout }])).get(id);
+	assert.equal((await scan()).status, "waiting");
+	appendFileSync(rollout, record({ type: "function_call_output", call_id: "a" }));
+	assert.equal((await scan()).status, "working");
 });
 
 const id = "12345678-abcd-4abc-8def-012345678901";

@@ -2,7 +2,7 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.5 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
+[Download 0.3.6 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
 ## Install
 
@@ -34,14 +34,16 @@ Choose up to four lines in any order. Select **Hide line** to enlarge and recent
 
 ## What counts as active
 
-1. **Waiting** (green): an explicit input or approval signal such as an Action Required terminal title. This takes priority over running tasks.
+1. **Waiting** (green): an explicit input or approval signal such as an Action Required terminal title. Confirmed prompts take priority over inferred waits, then running tasks.
 2. **Working** (amber): a turn in progress, spinner or terminal activity. An open Codex desktop approval overrides this status when its notification is available.
 3. **Done** (blue): a completed turn, final answer or Claude's ready glyph, never counted as a request for input. The glyph alone cannot prove a permission prompt.
 4. **Idle** (grey): no active signal, stopped turns, or already-read/scheduled completions.
 
 Codex desktop can keep a turn marked as running throughout an approval. The plugin matches local approval notices to replies for the same desktop launch, request ID and request type. Only open prompts on the current working turn count. A reply (accept or decline) clears the override; completion never signals waiting. If logs are unavailable, rotated away, or use a different format, the plugin falls back to the turn state. Unmatched notices expire after six hours. The plugin never answers a request.
 
-**Microsoft Edge access:** Some Codex desktop builds log only the reply to a Computer Use permission dialog. On native desktop tasks, the plugin also checks the last 64 KiB of the current rollout for an outstanding Edge app-state call. After eight seconds it infers **Waiting** until the matching call returns, the turn ends, or the ten-minute limit expires. A slow app-state read can look like a permission prompt. This fallback does not apply to ordinary shell commands, page navigation, CLI sessions or the WSL probe. Tool input is matched locally, never executed, saved or logged.
+**MCP tools:** Codex desktop on macOS and Windows, linked native Codex CLI sessions, and desktop tasks in running WSL distributions share the same rules. An explicit approval or input request shows **waiting** immediately. A recognized MCP call without a result or progress for eight seconds shows **waiting?** for up to ten minutes. The question mark is intentional: a slow tool can look like a prompt. Both states count toward the summary, with confirmed requests first. Progress resets the timer; the matching result or a turn boundary clears the wait.
+
+The plugin recognizes MCP names and namespaces, direct code-mode tool invocations, Computer Use state wrappers, and structured MCP lifecycle events. It cannot infer a hidden tool that leaves no recognizable marker. It inspects up to 64 KiB of the active native rollout. The WSL probe filters its 256 KiB tail locally and sends at most 128 lifecycle markers with timestamps and per-scan aliases, not tool arguments, names or results. Windows desktop prompts are matched to WSL tasks by thread ID, not Linux PID. Tool code is never executed, saved or logged.
 
 Within a status, recent turns come first. Reloading a writer changes file timestamps but does not count as dialogue. Desktop tasks with known activity older than 24 hours are omitted unless working, waiting or explicitly unread. CLI sessions and tasks without reliable timestamps are retained. Only local loaded desktop tasks count; archived tasks and subagents are excluded. Internal metadata formats can change.
 

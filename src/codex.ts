@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { access, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { isMcpItem, mcpWait, type McpWait } from "./mcp";
 import { UUID, type SessionStatus } from "./sessions";
 
 const pexec = promisify(execFile);
@@ -19,7 +20,7 @@ async function tableColumns(db: string, table: "threads" | "thread_turns") {
 	return columns;
 }
 
-export type CodexReference = { id: string; home: string; rollout?: string; desktop?: boolean };
+export type CodexReference = { id: string; home: string; rollout?: string };
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 // Newer Codex splits long tasks into segments: rollout-<time>-<taskId>_<segmentId>.jsonl.
 const ROLLOUT = new RegExp(`^(.*)/sessions/.*/rollout-.*?-(${ID})(?:_(${ID}))?\\.jsonl$`, "i");
@@ -33,7 +34,7 @@ function turnKeys(id: string, rollouts: (string | undefined)[]): string[] {
 	}
 	return [...keys];
 }
-export type CodexThread = { id: string; cwd: string; title: string; status?: SessionStatus; activityMs?: number; unread?: boolean };
+export type CodexThread = { id: string; cwd: string; title: string; status?: SessionStatus; inferredWait?: boolean; activityMs?: number; unread?: boolean };
 type Metadata = { id: string; cwd: string; title: string; source: unknown; archived?: number; rollout_path?: string; recency_ms?: number };
 
 /** Only files held open by a live Codex process count; never enumerate saved conversation history. */
@@ -91,7 +92,7 @@ async function newestDatabase(home: string, prefix: string): Promise<string | un
 
 export function turnStatus(status: string): SessionStatus | undefined {
 	if (status === "inProgress" || status === "in_progress") return "working";
-	if (["waitingForInput", "waiting_for_input", "waitingForApproval", "waiting_for_approval"].includes(status)) return "waiting";
+	if (["waitingForInput", "waiting_for_input", "waitingForApproval", "waiting_for_approval", "waitingOnApproval", "waitingOnUserInput"].includes(status)) return "waiting";
 	if (status === "completed") return "done";
 	if (["interrupted", "failed", "aborted"].includes(status)) return "idle";
 	return undefined;
@@ -108,16 +109,17 @@ function isSubagent(source: unknown): boolean {
 export function rolloutStatus(records: unknown[]): SessionStatus | undefined {
 	let status: SessionStatus | undefined;
 	for (const value of records) {
-		const record = value as { type?: string; payload?: { type?: string; role?: string; phase?: string } } | null;
+		const record = value as { type?: string; payload?: { type?: string; role?: string; phase?: string; item?: { type?: string } } } | null;
 		const p = record?.payload;
 		if (!p) continue;
 		if (record?.type === "event_msg") {
-			if (p.type === "task_started" || p.type === "turn_started") status = "working";
+			if (["task_started", "turn_started", "mcp_tool_call_begin", "mcp_tool_call_progress", "elicitation_request"].includes(p.type ?? "")
+				|| (p.type === "item_started" && isMcpItem(p.item))) status = "working";
 			else if (["task_complete", "task_completed", "turn_complete", "turn_completed"].includes(p.type ?? "")) status = "done";
 			else if (["turn_aborted", "turn_failed", "turn_interrupted"].includes(p.type ?? "")) status = "idle";
 		} else if (record?.type === "response_item") {
 			if (p.type === "message" && p.role === "assistant" && p.phase === "final_answer") status = "done";
-			else if (["reasoning", "function_call", "custom_tool_call"].includes(p.type ?? "")) status = "working";
+			else if (["reasoning", "function_call", "custom_tool_call", "mcp_tool_call"].includes(p.type ?? "")) status = "working";
 		}
 	}
 	return status;
@@ -130,54 +132,14 @@ function parseLines(text: string): unknown[] {
 	});
 }
 
-// Computer Use may block on an Edge app-access dialog without a desktop approval notice.
-// This is an inference, not a general inactivity timer. Do not evaluate or retain tool code.
-const EDGE_GRACE_MS = 8_000;
-const EDGE_EXPIRY_MS = 10 * 60_000;
-
-function edgeStateCall(input: string) {
-	if (!/\bawait\s+sky\.get_app_state\s*\(\s*\{/.test(input)) return false;
-	// In an exec envelope the app access must be a Computer Use call, not text in a shell command.
-	if (!/\b(?:tools\.)?mcp__node_repl__js\s*\(|\beval\s*\(\s*load\s*\(/.test(input)) return false;
-	// The app may be passed directly, or as a variable/default argument in a wrapper.
-	return /\bsky\.get_app_state\s*\(\s*\{\s*app\s*:\s*(?:["'](?:com\.microsoft\.edgemac|Microsoft Edge|edge)["']|edge\b)/i.test(input)
-		|| (/\b(?:edge|app)\s*=\s*["'](?:com\.microsoft\.edgemac|Microsoft Edge)["']/i.test(input)
-			&& /\bsky\.get_app_state\s*\(\s*\{\s*app\s*[,}]/.test(input));
-}
-
-export function pendingEdgeAccess(records: unknown[], started: number, now: number): boolean {
-	const openCalls = new Set<string>();
-	for (const value of records) {
-		const record = value as { timestamp?: string; type?: string; payload?: {
-			type?: string; name?: string; call_id?: string; input?: string; phase?: string;
-		} } | null;
-		const p = record?.payload;
-		if (!p) continue;
-		if (record?.type === "event_msg" && /^(?:task|turn)_(?:started|complete|completed|aborted|failed|interrupted)$/.test(p.type ?? "")) {
-			openCalls.clear();
-		}
-		if (record?.type !== "response_item") continue;
-		if (p.type === "message" && p.phase === "final_answer") openCalls.clear();
-		if (!p.call_id) continue;
-		if (p.type === "custom_tool_call_output") openCalls.delete(p.call_id);
-		// "completed" on a custom_tool_call means its input finished streaming, not that the tool returned.
-		if (p.type !== "custom_tool_call" || p.name !== "exec" || typeof p.input !== "string") continue;
-		const at = Date.parse(record.timestamp ?? "");
-		if (at >= started && now - at >= EDGE_GRACE_MS && now - at < EDGE_EXPIRY_MS && edgeStateCall(p.input)) {
-			openCalls.add(p.call_id);
-		}
-	}
-	return openCalls.size > 0;
-}
-
-async function waitingForEdge(path: string, id: string, started: number): Promise<boolean> {
-	if (path.replaceAll("\\", "/").match(ROLLOUT)?.[2] !== id) return false;
+async function rolloutWait(path: string, id: string, started?: number): Promise<McpWait | undefined> {
+	if (path.replaceAll("\\", "/").match(ROLLOUT)?.[2] !== id) return;
 	const file = await open(path, "r");
 	try {
 		const { size } = await file.stat();
 		const tail = Buffer.alloc(Math.min(size, 64 * 1024));
 		const { bytesRead } = await file.read(tail, 0, tail.length, size - tail.length);
-		return pendingEdgeAccess(parseLines(tail.toString("utf8", 0, bytesRead)), started, Date.now());
+		return mcpWait(parseLines(tail.toString("utf8", 0, bytesRead)), started);
 	} finally { await file.close(); }
 }
 
@@ -299,13 +261,15 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 			if (status === "done" && (read.has(ref.id) || scheduled.has(ref.id.toLowerCase()))) status = "idle";
 			// updated_at changes even when an old chat is merely reloaded by the app.
 			const activityMs = activity.get(ref.id) || meta.recency_ms;
-			if (ref.desktop && rollout && status === "working" && activityMs) {
+			let wait: McpWait | undefined;
+			if (rollout && status === "working") {
 				try {
-					if (await waitingForEdge(rollout, ref.id, activityMs)) status = "waiting";
+					wait = await rolloutWait(rollout, ref.id, activity.get(ref.id));
+					if (wait) status = "waiting";
 				} catch { /* A missing or rotating segment must not hide the running task. */ }
 			}
 			result.set(ref.id, { id: ref.id, cwd: meta.cwd, title: meta.title, status,
-				...(activityMs ? { activityMs } : {}), ...(unread.has(ref.id) ? { unread: true } : {}) });
+				...(wait === "inferred" ? { inferredWait: true } : {}), ...(activityMs ? { activityMs } : {}), ...(unread.has(ref.id) ? { unread: true } : {}) });
 		}));
 	}));
 	return result;

@@ -19,6 +19,7 @@ live status, and opens the matching **iTerm2** tab or **Codex desktop task** on 
 src/plugin.ts                         entry: registers the action, connects
 src/actions/session.ts                key mapping, input, and Property Inspector status
 src/sessions.ts                       shared types, process detection, CLI labels and TTY/status helpers
+src/mcp.ts                            shared MCP lifecycle matching and inferred waits
 src/approvals.ts                      bounded desktop approval notice/reply matching by app launch and request ID
 src/tiles.ts                          per-key layout, fields and SVG rendering
 src/inspector.ts                      inspector UI and protocol, bundled into ui/inspector.js
@@ -71,7 +72,7 @@ Dev mode must be enabled once: `streamdeck dev`.
    fresh pty, so the claude process's own tty is NOT the tab's tty. Walk the process ancestry until an
    ancestor tty matches one iTerm2 reports — that's the tab to focus.
 5. Order by explicit waiting, working, done, idle; then actual turn time. A completion or Claude ready glyph is never enough to infer a prompt. Prefer turn timestamps over recency, never use metadata update time. Omit stale non-running desktop tasks after 24h unless explicitly waiting or unread.
-6. Codex SQLite is read-only (macOS sqlite3 or Windows Node 24 node:sqlite). Check task and segment IDs. Keep receipts, automation and rollout fallbacks compatible with older schemas. Apply outstanding desktop approval notices only to working turns before sorting. For a running desktop turn without an Edge app-access notice, check the bounded rollout tail for a pending Computer Use state call. Never evaluate, log or retain tool input. Never handle or answer approvals.
+6. Codex SQLite is read-only (macOS sqlite3 or Windows Node 24 node:sqlite). Check task and segment IDs. Keep receipts, automation and rollout fallbacks compatible with older schemas. Apply outstanding desktop approval notices only to working turns before sorting. Use the same MCP matcher for linked native Codex and redacted WSL rollouts. Explicit prompts outrank inferred waits. Apply Windows UI notices after native/WSL deduplication; match WSL tasks by thread ID in live host launches only. Never evaluate, log or retain tool input. Never handle or answer approvals.
 7. On Windows use the native snapshot helper, process creation time, per-PID Claude metadata and Restart Manager writer ownership. Don't infer tab identity from a shared terminal window. For WSL desktop tasks use the packaged Python helper in running distributions only. Require a held writer lock and desktop metadata, send only bounded lifecycle fields to the Windows plugin, and keep native process IDs separate from WSL task identity.
 8. Default first key summary, others session; per-key settings can override, including a single session key. Rendering and input share the displayed binding. HubDeck defaults to paging overflow or focusing a waiting session; Elgato keeps profile switching.
 9. Render SVG as a base64 data URI. Size and center lines after formatting, excluding hidden and empty rows. Keep the inspector preview and hardware on the same renderer. Build the inspector and plugin together. Keep logs and local metadata out of packages.
@@ -102,7 +103,7 @@ Dev mode must be enabled once: `streamdeck dev`.
 
 ## Verifying changes
 
-- Verify both OS jobs, including Windows native helper tests. Test per-key settings on a simulated host before installing. Never commit private session titles, paths or IDs.
+- Verify the macOS, Windows and Linux jobs, including Windows native helper tests. Test per-key settings on a simulated host before installing. Never commit private session titles, paths or IDs.
 - Visual checks (key images, the PI Info panel) require looking at the physical Stream Deck + / the app.
 - `streamdeck validate` may warn `URL should return success` — transient health-check of the manifest
   `URL`; safe to ignore when the repo is reachable.

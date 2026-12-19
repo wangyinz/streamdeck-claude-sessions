@@ -44,9 +44,7 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 	]);
 	const cwdByPid = parseLsof(cwdOut);
 	const filesByPid = parseLsof(filesOut);
-	const refsByPid = new Map(codex.map(({ proc, source }) => [
-		proc.pid, codexReferences(filesByPid.get(proc.pid) ?? []).map(ref => ({ ...ref, desktop: source === "desktop" })),
-	]));
+	const refsByPid = new Map(codex.map(({ proc }) => [proc.pid, codexReferences(filesByPid.get(proc.pid) ?? [])]));
 	const threads = await readCodexThreads([...refsByPid.values()].flat(), report);
 	const itermTtys = new Set(iterm.keys());
 	const sessions: Session[] = [];
@@ -63,7 +61,8 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 			project: cwd ? basename(cwd) : provider,
 			detail: thread?.title || detailFromArgs(proc.args, provider) || (needsAction(tab) ? "" : cleanTabName(tab?.name)),
 			// The turn stays in progress while Codex waits on a prompt; the terminal title shows it is your turn.
-			status: needsAction(tab) ? "waiting" : thread?.status ?? statusFromTab(tab, provider), threadId: thread?.id, activityMs: thread?.activityMs,
+			status: needsAction(tab) ? "waiting" : thread?.status ?? statusFromTab(tab, provider),
+			inferredWait: !needsAction(tab) && thread?.inferredWait, threadId: thread?.id, activityMs: thread?.activityMs,
 		});
 	}
 	const desktopIds = new Set(cliThreadIds);
@@ -75,7 +74,7 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 			sessions.push({
 				id: `codex:desktop:${thread.id}`, provider: "codex", source: "desktop", pid: agent.proc.pid,
 				tty: "", cwd: thread.cwd, project: basename(thread.cwd) || "codex", detail: thread.title,
-				status: thread.status ?? "idle", threadId: thread.id, activityMs: thread.activityMs, unread: thread.unread,
+				status: thread.status ?? "idle", inferredWait: thread.inferredWait, threadId: thread.id, activityMs: thread.activityMs, unread: thread.unread,
 			});
 		}
 	}

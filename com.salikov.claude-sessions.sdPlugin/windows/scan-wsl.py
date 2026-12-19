@@ -36,6 +36,20 @@ def held(path):
     return False
 
 
+# Only classify tool envelopes here. Pairing, timeouts and priority are shared in src/mcp.ts.
+MCP_CALL = re.compile(r"""\btools\s*(?:\.\s*mcp__[\w.-]+|\[\s*["']mcp__[\w.-]+["']\s*\])\s*\(""")
+WRAPPER = re.compile(r"\beval\s*\(\s*load\s*\(")
+APP_STATE = re.compile(r"\bawait\s+sky\.get_app_state\s*\(\s*\{")
+
+
+def is_mcp(payload):
+    if any(str(payload.get(k, "")).startswith("mcp__") for k in ("name", "namespace")):
+        return True
+    code = payload.get("input")
+    return (payload.get("name") == "exec" and isinstance(code, str)
+            and (MCP_CALL.search(code) or (WRAPPER.search(code) and APP_STATE.search(code))))
+
+
 def markers(home, rollout):
     if not rollout:
         return []
@@ -46,6 +60,11 @@ def markers(home, rollout):
         start = max(0, file.seek(0, os.SEEK_END) - TAIL_BYTES)
         file.seek(start)
         data = file.read(TAIL_BYTES)
+    aliases = {}
+
+    def alias(value):
+        return aliases.setdefault(value, str(len(aliases)))
+
     records = []
     # Ignore the incomplete final line and the partial line at the start of a tail.
     for line in data.split(b"\n")[bool(start):-1]:
@@ -59,10 +78,29 @@ def markers(home, rollout):
         payload = record.get("payload")
         if kind not in ("event_msg", "response_item") or not isinstance(payload, dict):
             continue
-        # Return only lifecycle fields. Never send chat messages or tool data to Windows.
+        # Never forward input, server/tool names, raw identifiers or output across the WSL boundary.
         fields = {key: payload[key] for key in ("type", "role", "phase")
                   if isinstance(payload.get(key), str) and len(payload[key]) <= 64}
-        records.append({"type": kind, "payload": fields})
+        name = fields.get("type", "")
+        if kind == "response_item" and name in ("function_call", "custom_tool_call") and is_mcp(payload):
+            fields["mcp"] = True
+        if name in ("item_started", "item_completed"):
+            item = payload.get("item")
+            if not isinstance(item, dict) or item.get("type") not in ("mcp_tool_call", "mcpToolCall", "McpToolCall"):
+                continue
+            if isinstance(item.get("id"), str):
+                fields["item"] = {"type": "mcp_tool_call", "id": alias(item["id"])}
+        if isinstance(payload.get("call_id"), str) and payload["call_id"]:
+            fields["call_id"] = alias(payload["call_id"])
+        if name.startswith("elicitation_") and isinstance(payload.get("id"), (str, int)):
+            fields["id"] = alias(payload["id"])
+            if isinstance(payload.get("server_name"), str):
+                fields["server_name"] = alias(payload["server_name"])
+        marker = {"type": kind, "payload": fields}
+        timestamp = record.get("timestamp")
+        if isinstance(timestamp, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT[\d:.+-]{8,24}Z?", timestamp):
+            marker["timestamp"] = timestamp
+        records.append(marker)
     return records[-128:]
 
 

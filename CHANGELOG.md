@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6
+
+- Track outstanding MCP calls across Codex desktop, linked native CLI tasks and WSL desktop sessions. Distinguish confirmed prompts from slow tool calls.
+- Apply Windows desktop approval notices after merging WSL tasks. Add Linux CI coverage for the WSL probe.
+
 ## 0.3.5
 
 - Track MCP approval notices and replies separately from command approvals.
