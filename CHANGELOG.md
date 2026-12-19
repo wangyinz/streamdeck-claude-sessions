@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.8
+
+- Reconnect to HubDeck after a temporary plugin connection drop and resume updating existing tiles.
+
 ## 0.3.7
 
 - Show confirmed waiting for structured Codex questions on macOS, Windows and WSL.

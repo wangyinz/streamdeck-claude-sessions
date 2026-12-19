@@ -22,6 +22,14 @@ const config = {
 	},
 	plugins: [
 		{
+			name: "reconnect-stream-deck",
+			resolveId(source, importer) {
+				if (source === "ws" && importer?.split(path.sep).join("/").endsWith("/@elgato/streamdeck/dist/plugin/connection.js")) {
+					return url.fileURLToPath(new URL("./src/host-websocket.mjs", import.meta.url));
+				}
+			},
+		},
+		{
 			name: "watch-externals",
 			buildStart: function () {
 				this.addWatchFile(`${sdPlugin}/manifest.json`);

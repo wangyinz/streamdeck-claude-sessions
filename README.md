@@ -6,7 +6,7 @@ Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This
 
 ## Install
 
-**MasterHUB:** Drop the package on the HubDeck window or import it via **Settings → Plugins**. Assign **Claude Sessions → Agent Session** to a key, then select that key to customize its layout. If you still see the old settings, quit and reopen HubDeck.
+**MasterHUB:** Drop the package on the HubDeck window or import it via **Settings → Plugins**. Assign **Claude Sessions → Agent Session** to a key, then select that key to customize its layout. If you still see the old settings, quit and reopen HubDeck. The plugin automatically reconnects after a temporary connection drop.
 
 **Elgato Stream Deck:** Open the package and optionally import the bundled Stream Deck + profile.
 
