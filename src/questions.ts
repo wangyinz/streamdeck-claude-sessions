@@ -45,15 +45,21 @@ SELECT p.task, i.created_at_ms AS asked_ms, EXISTS (
 	SELECT 1 FROM thread_items work
 	WHERE work.thread_id = a.thread_id AND work.turn_id = a.turn_id AND work.rollout_ordinal > p.asked
 	  AND work.item_type IN ('commandExecution','fileChange','mcpToolCall','collabAgentToolCall','webSearch')
-) AS progressed
+) AS progressed, EXISTS (
+	SELECT 1 FROM thread_items c
+	WHERE c.thread_id = a.thread_id AND c.turn_id = a.turn_id AND c.rollout_ordinal > p.asked
+	  AND c.item_type = 'contextCompaction'
+) AS compacted
 FROM pending p JOIN active a ON a.task = p.task
 JOIN thread_items i ON i.thread_id = a.thread_id AND i.turn_id = a.turn_id AND i.rollout_ordinal = p.asked`;
 
-export type PendingQuestion = { asked_ms: number | null; progressed: number };
+export type PendingQuestion = { asked_ms: number | null; progressed: number; compacted: number };
 
-export function backgroundQuestion(question: PendingQuestion, now: number) {
+// This is a display policy, not a claim that the desktop app dismissed or answered the question.
+export function questionReminder(question: PendingQuestion, now: number): "prompt" | "background" | "expired" {
 	const at = question.asked_ms;
-	return question.progressed === 1 && typeof at === "number" && at > 0 && now - at >= 30 * 60_000;
+	if (!at || at <= 0 || !question.progressed || now - at < 30 * 60_000) return "prompt";
+	return question.compacted || now - at >= 2 * 60 * 60_000 ? "expired" : "background";
 }
 
 type QuestionPayload = {
@@ -74,9 +80,13 @@ export class RolloutQuestions {
 
 	state(now: number) {
 		if (this.sync.size) return "prompt";
-		const pending = [...this.asyncCalls.values()];
-		if (pending.some(q => !backgroundQuestion(q, now))) return "prompt";
-		if (pending.length) return "background";
+		const reminders = [...this.asyncCalls.values()].map(q => questionReminder(q, now));
+		if (reminders.includes("prompt")) return "prompt";
+		if (reminders.includes("background")) return "background";
+	}
+
+	compacted() {
+		for (const question of this.asyncCalls.values()) question.compacted = 1;
 	}
 
 	clear() {
@@ -102,7 +112,7 @@ export class RolloutQuestions {
 				const count = p.questionCount ?? parse(p.arguments)?.questions?.length;
 				if (Number.isInteger(count) && count > 0 && count <= 128) {
 					this.asyncCalls.set(call, {
-						asked_ms: at, progressed: 0, indexes: new Set(Array.from({ length: count }, (_, i) => i)),
+						asked_ms: at, progressed: 0, compacted: 0, indexes: new Set(Array.from({ length: count }, (_, i) => i)),
 					});
 				}
 			}

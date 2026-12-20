@@ -1,6 +1,6 @@
 {
 	"name": "streamdeck-claude-sessions",
-	"version": "0.3.10",
+	"version": "0.3.11",
 	"description": "Customizable session and summary tiles for Claude Code, Codex CLI and Codex desktop on HubDeck and Stream Deck.",
 	"author": "Alexander Salikov",
 	"scripts": {

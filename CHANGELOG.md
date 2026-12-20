@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+
+- Clear the background question mark after context compaction or two hours, while keeping the initial 30-minute reminder and genuine blocking requests.
+
 ## 0.3.10
 
 - Keep a long-running task in the working count when an asynchronous question is at least 30 minutes old and work continued after it. Show a question mark until the user answers.

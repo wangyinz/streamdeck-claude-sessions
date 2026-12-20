@@ -70,7 +70,7 @@ test("live questions outlast the rollout tail; isolate segments, turns, unrelate
 	insert(3002, "agentMessage", { id: "later", questions: [{}] });
 	assert.equal((await scan()).status, "waiting");
 	// No timestamp (older schemas) or no further work must keep the reminder.
-	const old = Date.now() - 14 * 3600_000;
+	const old = Date.now() - 3600_000;
 	run("thread_history", `UPDATE thread_items SET created_at_ms=${old} WHERE rollout_ordinal=3002;`);
 	assert.equal((await scan()).status, "waiting");
 	insert(3003, "commandExecution", {});
@@ -79,7 +79,11 @@ test("live questions outlast the rollout tail; isolate segments, turns, unrelate
 	assert.equal(resumed.backgroundQuestion, true);
 	assert.match(tiles.renderSession({ ...resumed, source: "desktop", provider: "codex", tty: "", project: "test" }, {}, 0, 1), /working \?/);
 	assert.match(tiles.renderSummary([resumed], {}, tiles.layout([{}], 1)), /0 waiting/);
-	insert(3004, "agentMessage", { id: "fresh", questions: [{}] }, Date.now());
+	insert(3004, "contextCompaction", {});
+	const compacted = await scan();
+	assert.equal(compacted.status, "working");
+	assert.equal(compacted.backgroundQuestion, undefined);
+	insert(3005, "agentMessage", { id: "fresh", questions: [{}] }, Date.now());
 	assert.equal((await scan()).status, "waiting");
 	run("thread_history", "UPDATE thread_turns SET status='completed' WHERE turn_id='current';");
 	assert.equal((await scan()).status, "done");
@@ -92,6 +96,12 @@ test("only old non-blocking questions with further work become background remind
 	const records = [record(ask), record(ack), work];
 	assert.equal(mcp.mcpWait(records, at, at + 29 * 60000), "prompt");
 	assert.equal(mcp.mcpWait(records, at, at + 30 * 60000), "background");
+	assert.equal(mcp.mcpWait(records, at, at + 2 * 3600_000 - 1), "background");
+	assert.equal(mcp.mcpWait(records, at, at + 2 * 3600_000), undefined);
+	const compacted = [...records, { type: "compacted" }];
+	assert.equal(mcp.mcpWait(compacted, at, at + 29 * 60000), "prompt");
+	assert.equal(mcp.mcpWait(compacted, at, at + 30 * 60000), undefined);
+	assert.equal(mcp.mcpWait([...compacted, record({ ...ask, call_id: "new" }, 3500000)], at), "prompt");
 	assert.equal(mcp.mcpWait(records.slice(0, 2), at), "prompt");
 	assert.equal(mcp.mcpWait([...records, record({ ...ask, call_id: "second" }, 3500000)], at), "prompt");
 	assert.equal(mcp.mcpWait([...records, record(user(reply(0))), record(user(reply(1)))], at), undefined);

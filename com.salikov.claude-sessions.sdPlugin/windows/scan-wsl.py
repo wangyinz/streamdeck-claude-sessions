@@ -120,6 +120,9 @@ def markers(home, rollout):
             continue
         kind = record.get("type")
         payload = record.get("payload")
+        if kind == "compacted":
+            records.append({"type": "compacted"})
+            continue
         if kind not in ("event_msg", "response_item") or not isinstance(payload, dict):
             continue
         # Never forward input, server/tool names, raw identifiers or output across the WSL boundary.
@@ -130,6 +133,9 @@ def markers(home, rollout):
             fields["mcp"] = True
         if name in ("item_started", "item_completed"):
             item = payload.get("item")
+            if isinstance(item, dict) and item.get("type") == "ContextCompaction":
+                records.append({"type": "compacted"})
+                continue
             if not isinstance(item, dict) or item.get("type") not in ("mcp_tool_call", "mcpToolCall", "McpToolCall"):
                 continue
             if isinstance(item.get("id"), str):
@@ -178,8 +184,8 @@ def pending_questions(home, active, query):
             columns = {row[1] for row in db.execute("PRAGMA table_info(thread_items)")}
             if "created_at_ms" not in columns:
                 query = query.replace("i.created_at_ms", "NULL")
-            return {task: {"asked_ms": asked, "progressed": progressed}
-                    for task, asked, progressed in db.execute(query, {"targets": json.dumps(targets)})}
+            return {task: {"asked_ms": asked, "progressed": progressed, "compacted": compacted}
+                    for task, asked, progressed, compacted in db.execute(query, {"targets": json.dumps(targets)})}
     except (OSError, sqlite3.Error):
         return {}  # Older schemas still have rollout markers.
 

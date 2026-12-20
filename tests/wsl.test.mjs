@@ -32,7 +32,8 @@ test("the WSL probe emits live desktop tasks only", { skip: process.platform ===
 	assert.equal(result.status, 0, result.stderr || result.error?.message);
 	const now = Date.parse("2026-01-01T00:00:20Z");
 	const states = JSON.parse(result.stdout).map(task => wsl.wslSessions([task], now)[0]);
-	assert.deepEqual(states.map(s => s.status), ["waiting", "waiting", "working", "waiting", "working", "waiting", "working", "working"]);
-	assert.deepEqual(states.map(s => s.inferredWait), [true, false, false, false, false, false, false, false]);
-	assert.equal(states.at(-1).backgroundQuestion, true);
+	assert.deepEqual(states.map(s => s.status), ["waiting", "waiting", "working", "waiting", "working", "waiting", "working", "working", "working"]);
+	assert.deepEqual(states.map(s => s.inferredWait), [true, false, false, false, false, false, false, false, false]);
+	assert.equal(states.at(-2).backgroundQuestion, true);
+	assert.equal(states.at(-1).backgroundQuestion, false);
 });

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import { promisify } from "node:util";
-import { PENDING_QUESTIONS, backgroundQuestion, type PendingQuestion } from "./questions";
+import { PENDING_QUESTIONS, questionReminder, type PendingQuestion } from "./questions";
 import { mcpWait } from "./mcp";
 import { rolloutStatus } from "./codex";
 import { UUID, type Session } from "./sessions";
@@ -30,15 +30,15 @@ export function wslSessions(tasks: Task[], now = Date.now()): Session[] {
 		const records = Array.isArray(task.records) ? task.records : [];
 		const activityMs = typeof task.activityMs === "number" ? task.activityMs : undefined;
 		const status = rolloutStatus(records) ?? (task.pendingQuestion ? "working" : "idle");
-		const background = task.pendingQuestion && backgroundQuestion(task.pendingQuestion, now);
-		const wait = status !== "working" ? undefined : task.pendingQuestion && !background
+		const reminder = task.pendingQuestion && questionReminder(task.pendingQuestion, now);
+		const wait = status !== "working" ? undefined : reminder === "prompt"
 			? "prompt" : mcpWait(records, activityMs, now);
 		const waiting = wait === "prompt" || wait === "inferred";
 		return [{
 			id: `codex:desktop:${threadId}`, provider: "codex", source: "desktop", pid: 0, tty: "", threadId,
 			cwd: task.cwd, project: posix.basename(task.cwd) || "codex", detail: task.title || "",
 			status: waiting ? "waiting" : status === "done" && task.unread === false ? "idle" : status,
-			backgroundQuestion: status === "working" && !waiting && (background || wait === "background"),
+			backgroundQuestion: status === "working" && !waiting && (reminder ?? wait) === "background",
 			inferredWait: wait === "inferred", activityMs,
 			unread: task.unread === true,
 		}];

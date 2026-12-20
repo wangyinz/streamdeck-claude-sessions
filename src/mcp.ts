@@ -33,6 +33,11 @@ export function mcpWait(records: unknown[], started = 0, now = Date.now()): McpW
 	for (const value of records) {
 		const record = value as { timestamp?: string; type?: string; payload?: Payload } | null;
 		const p = record?.payload;
+		if (record?.type === "compacted" || (record?.type === "event_msg" &&
+			(p?.type === "context_compacted" || (p?.type === "item_completed" && p.item?.type === "ContextCompaction")))) {
+			questions.compacted();
+			continue;
+		}
 		if (!p || typeof p.type !== "string") continue;
 		const event = record?.type === "event_msg";
 		const response = record?.type === "response_item";

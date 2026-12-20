@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { access, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { PENDING_QUESTIONS, backgroundQuestion, type PendingQuestion } from "./questions";
+import { PENDING_QUESTIONS, questionReminder, type PendingQuestion } from "./questions";
 import { isMcpItem, mcpWait, type McpWait } from "./mcp";
 import { UUID, type SessionStatus } from "./sessions";
 
@@ -200,7 +200,7 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 		const list = ids.map(sqlString).join(",");
 		let metadata = new Map<string, Metadata>();
 		const statuses = new Map<string, SessionStatus>();
-		const background = new Set<string>();
+		const reminders = new Map<string, "background" | "expired">();
 		const activity = new Map<string, number>();
 		try {
 			const database = await newestDatabase(home, "state");
@@ -243,8 +243,9 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 							const sql = PENDING_QUESTIONS.replace(":targets", sqlString(JSON.stringify(targets)))
 								.replace("i.created_at_ms", items.has("created_at_ms") ? "i.created_at_ms" : "NULL");
 							for (const question of await query<PendingQuestion & { task: string }>(history, sql)) {
-								if (backgroundQuestion(question, Date.now())) background.add(question.task);
-								else statuses.set(question.task, "waiting");
+								const reminder = questionReminder(question, Date.now());
+								if (reminder === "prompt") statuses.set(question.task, "waiting");
+								else reminders.set(question.task, reminder);
 							}
 						}
 					} catch (err) { report(`Codex question state unavailable: ${err}`); }
@@ -283,12 +284,12 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 			if (rollout && status === "working") {
 				try {
 					wait = await rolloutWait(rollout, ref.id, activity.get(ref.id));
-					if (wait === "background") background.add(ref.id);
-					else if (wait) status = "waiting";
+					if (wait === "background" && !reminders.has(ref.id)) reminders.set(ref.id, wait);
+					if (wait === "prompt" || wait === "inferred") status = "waiting";
 				} catch { /* A missing or rotating segment must not hide the running task. */ }
 			}
 			result.set(ref.id, { id: ref.id, cwd: meta.cwd, title: meta.title, status,
-				...(status === "working" && background.has(ref.id) ? { backgroundQuestion: true } : {}),
+				...(status === "working" && reminders.get(ref.id) === "background" ? { backgroundQuestion: true } : {}),
 				...(wait === "inferred" ? { inferredWait: true } : {}), ...(activityMs ? { activityMs } : {}), ...(unread.has(ref.id) ? { unread: true } : {}) });
 		}));
 	}));
