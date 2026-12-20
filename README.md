@@ -2,7 +2,7 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.9 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
+[Download 0.3.10 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
 ## Install
 
@@ -41,7 +41,9 @@ Choose up to four lines in any order. Select **Hide line** to enlarge and recent
 
 Codex desktop can keep a turn marked as running throughout an approval. The plugin matches local approval notices to replies for the same desktop launch, request ID and request type. Only open prompts on the current working turn count. A reply (accept or decline) clears the override; completion never signals waiting. If logs are unavailable, rotated away, or use a different format, the plugin falls back to the turn state. Unmatched notices expire after six hours. The plugin never answers a request.
 
-**Codex questions:** A structured question counts as **waiting** on the next refresh, even if Codex continues working. Delivery is not an answer. For a batch, each question is matched by call ID and index. The tile stays green until all are answered or the turn ends. The plugin checks the active turn in local history, returning only task IDs. If that history is unavailable, only recent rollout events are visible. Ordinary conversation text is not classified as a question.
+**Codex questions:** New questions immediately count as **waiting**. If Codex performs more work after asking an asynchronous question, after 30 minutes that question becomes a background reminder: the tile shows **working ?** in amber and counts as working. A new question, blocking input request or approval still takes priority. The reminder never answers or dismisses a question. It clears when the matching reply arrives or the turn ends.
+
+Delivery is not an answer. Replies are matched by call ID and question index. The plugin reads the latest open question's time and a progress flag from the active turn, never returning question or answer text. When history is unavailable, it uses recent rollout events. An unknown question time or no subsequent work keeps the normal reminder.
 
 **MCP tools:** Codex desktop on macOS and Windows, linked native Codex CLI sessions, and desktop tasks in running WSL distributions share the same rules. An explicit approval or input request shows **waiting** immediately. A recognized MCP call without a result or progress for eight seconds shows **waiting?** for up to ten minutes. The question mark is intentional: a slow tool can look like a prompt. Both states count toward the summary, with confirmed requests first. Progress resets the timer; the matching result or a turn boundary clears the wait.
 

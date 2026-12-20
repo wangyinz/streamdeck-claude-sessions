@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.10
+
+- Keep a long-running task in the working count when an asynchronous question is at least 30 minutes old and work continued after it. Show a question mark until the user answers.
+- Preserve immediate waiting status for fresh questions, stalled tasks, synchronous input and approvals on macOS, Windows and WSL.
+
 ## 0.3.9
 
 - Show an offline warning when HubDeck loses the plugin connection and a reconnecting warning until a fresh scan completes.

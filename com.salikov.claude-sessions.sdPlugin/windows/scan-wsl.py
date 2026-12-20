@@ -160,10 +160,10 @@ def read_db(database):
 
 def pending_questions(home, active, query):
     if not query:
-        return set()
+        return {}
     databases = [(int(match[1]), path) for path in home.iterdir() if (match := HISTORY.fullmatch(path.name))]
     if not databases:
-        return set()
+        return {}
     targets = []
     for row in active:
         task = row["id"]
@@ -175,9 +175,13 @@ def pending_questions(home, active, query):
             targets.append((task, segment))
     try:
         with closing(read_db(max(databases)[1])) as db:
-            return {row[0] for row in db.execute(query, {"targets": json.dumps(targets)})}
+            columns = {row[1] for row in db.execute("PRAGMA table_info(thread_items)")}
+            if "created_at_ms" not in columns:
+                query = query.replace("i.created_at_ms", "NULL")
+            return {task: {"asked_ms": asked, "progressed": progressed}
+                    for task, asked, progressed in db.execute(query, {"targets": json.dumps(targets)})}
     except (OSError, sqlite3.Error):
-        return set()  # Older schemas still have rollout markers.
+        return {}  # Older schemas still have rollout markers.
 
 
 def scan(home, question_query=""):
@@ -245,7 +249,7 @@ def scan(home, question_query=""):
         item = {"id": row["id"], "cwd": row["cwd"], "title": (row["title"] or "")[:1024],
                 "activityMs": row["recency"], "records": lifecycle}
         if row["id"] in pending:
-            item["pendingQuestion"] = True
+            item["pendingQuestion"] = pending[row["id"]]
         if row["id"] in receipts:
             item["unread"] = bool(receipts[row["id"]])
         result.append(item)

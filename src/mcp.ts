@@ -1,7 +1,7 @@
 import { RolloutQuestions } from "./questions";
 
 // Full rollouts and the WSL helper's redacted markers use the same lifecycle.
-export type McpWait = "prompt" | "inferred";
+export type McpWait = "prompt" | "inferred" | "background";
 const GRACE_MS = 8_000;
 const EXPIRY_MS = 10 * 60_000;
 
@@ -48,7 +48,7 @@ export function mcpWait(records: unknown[], started = 0, now = Date.now()): McpW
 		const at = Date.parse(record?.timestamp ?? "");
 		const valid = at >= started && at <= now;
 		const id = event && isMcpItem(p.item) ? p.item?.id : p.call_id;
-		if (response) questions.observe(p, id, valid);
+		if (response) questions.observe(p, id, valid ? at : undefined);
 		if (event && p.type.startsWith("elicitation_") && p.id != null) {
 			const key = JSON.stringify([p.server_name, p.id]);
 			if (p.type === "elicitation_request" && valid && now - at < 6 * 3_600_000) {
@@ -74,8 +74,10 @@ export function mcpWait(records: unknown[], started = 0, now = Date.now()): McpW
 			: p.type === "mcp_tool_call" || (["function_call", "custom_tool_call"].includes(p.type) && isMcpCall(p));
 		if (opened || (event && p.type === "mcp_tool_call_progress")) calls.set(id, at);
 	}
-	if (questions.pending || prompts.size) return "prompt";
+	const question = questions.state(now);
+	if (question === "prompt" || prompts.size) return "prompt";
 	for (const at of calls.values()) {
 		if (now - at >= GRACE_MS && now - at < EXPIRY_MS) return "inferred";
 	}
+	return question;
 }

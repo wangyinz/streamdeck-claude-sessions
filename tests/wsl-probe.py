@@ -106,4 +106,10 @@ with tempfile.TemporaryDirectory() as temporary:
                        (ids[0], json.dumps({"content": [{"type": "text", "text": text}]})))
             db.commit()
             long_answered = probe()
-        print(json.dumps([before, prompt, resumed, delivered, answered, long_wait, long_answered]))
+            db.execute("ALTER TABLE thread_items ADD COLUMN created_at_ms INTEGER")
+            db.execute("INSERT INTO thread_items VALUES (?,'active','agentMessage',4001,?,1767139200000)",
+                       (ids[0], json.dumps({"id": "private-older", "questions": [{"title": "private"}]})))
+            db.execute("INSERT INTO thread_items VALUES (?,'active','commandExecution',4002,'{}',1767225600000)", (ids[0],))
+            db.commit()
+            background = probe()
+        print(json.dumps([before, prompt, resumed, delivered, answered, long_wait, long_answered, background]))

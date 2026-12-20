@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { access, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { PENDING_QUESTIONS } from "./questions";
+import { PENDING_QUESTIONS, backgroundQuestion, type PendingQuestion } from "./questions";
 import { isMcpItem, mcpWait, type McpWait } from "./mcp";
 import { UUID, type SessionStatus } from "./sessions";
 
@@ -35,7 +35,7 @@ function turnKeys(id: string, rollouts: (string | undefined)[]): string[] {
 	}
 	return [...keys];
 }
-export type CodexThread = { id: string; cwd: string; title: string; status?: SessionStatus; inferredWait?: boolean; activityMs?: number; unread?: boolean };
+export type CodexThread = { id: string; cwd: string; title: string; status?: SessionStatus; inferredWait?: boolean; backgroundQuestion?: boolean; activityMs?: number; unread?: boolean };
 type Metadata = { id: string; cwd: string; title: string; source: unknown; archived?: number; rollout_path?: string; recency_ms?: number };
 
 /** Only files held open by a live Codex process count; never enumerate saved conversation history. */
@@ -200,6 +200,7 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 		const list = ids.map(sqlString).join(",");
 		let metadata = new Map<string, Metadata>();
 		const statuses = new Map<string, SessionStatus>();
+		const background = new Set<string>();
 		const activity = new Map<string, number>();
 		try {
 			const database = await newestDatabase(home, "state");
@@ -239,8 +240,12 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 						const items = await tableColumns(history, "thread_items");
 						if (items.has("item_json")) {
 							const targets = [...owner].filter(([, id]) => statuses.get(id) === "working").map(([key, id]) => [id, key]);
-							const sql = PENDING_QUESTIONS.replace(":targets", sqlString(JSON.stringify(targets)));
-							for (const { task } of await query<{ task: string }>(history, sql)) statuses.set(task, "waiting");
+							const sql = PENDING_QUESTIONS.replace(":targets", sqlString(JSON.stringify(targets)))
+								.replace("i.created_at_ms", items.has("created_at_ms") ? "i.created_at_ms" : "NULL");
+							for (const question of await query<PendingQuestion & { task: string }>(history, sql)) {
+								if (backgroundQuestion(question, Date.now())) background.add(question.task);
+								else statuses.set(question.task, "waiting");
+							}
 						}
 					} catch (err) { report(`Codex question state unavailable: ${err}`); }
 				}
@@ -278,10 +283,12 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 			if (rollout && status === "working") {
 				try {
 					wait = await rolloutWait(rollout, ref.id, activity.get(ref.id));
-					if (wait) status = "waiting";
+					if (wait === "background") background.add(ref.id);
+					else if (wait) status = "waiting";
 				} catch { /* A missing or rotating segment must not hide the running task. */ }
 			}
 			result.set(ref.id, { id: ref.id, cwd: meta.cwd, title: meta.title, status,
+				...(status === "working" && background.has(ref.id) ? { backgroundQuestion: true } : {}),
 				...(wait === "inferred" ? { inferredWait: true } : {}), ...(activityMs ? { activityMs } : {}), ...(unread.has(ref.id) ? { unread: true } : {}) });
 		}));
 	}));

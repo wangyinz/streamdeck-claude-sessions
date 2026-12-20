@@ -13,6 +13,7 @@ export type Session = {
 	detail: string;
 	status: SessionStatus;
 	inferredWait?: boolean;
+	backgroundQuestion?: boolean;
 	threadId?: string;
 	windowPid?: number;
 	activityMs?: number;

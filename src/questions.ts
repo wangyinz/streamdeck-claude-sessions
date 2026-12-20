@@ -33,12 +33,28 @@ WITH targets AS (
 	SELECT task, replied, json_extract(r.value, '$.questionItemId') AS question
 	FROM envelopes JOIN json_each(CASE WHEN json_valid(body) THEN body ELSE '[]' END) r
 	WHERE r.type = 'object'
+), pending AS (
+	SELECT task, max(asked) AS asked FROM questions q
+	WHERE NOT EXISTS (
+		SELECT 1 FROM answers r WHERE r.task = q.task AND r.replied > q.asked
+			AND CASE WHEN json_valid(r.question) THEN json(r.question) END = q.question
+	)
+	GROUP BY task
 )
-SELECT DISTINCT task FROM questions q
-WHERE NOT EXISTS (
-	SELECT 1 FROM answers r WHERE r.task = q.task AND r.replied > q.asked
-		AND CASE WHEN json_valid(r.question) THEN json(r.question) END = q.question
-)`;
+SELECT p.task, i.created_at_ms AS asked_ms, EXISTS (
+	SELECT 1 FROM thread_items work
+	WHERE work.thread_id = a.thread_id AND work.turn_id = a.turn_id AND work.rollout_ordinal > p.asked
+	  AND work.item_type IN ('commandExecution','fileChange','mcpToolCall','collabAgentToolCall','webSearch')
+) AS progressed
+FROM pending p JOIN active a ON a.task = p.task
+JOIN thread_items i ON i.thread_id = a.thread_id AND i.turn_id = a.turn_id AND i.rollout_ordinal = p.asked`;
+
+export type PendingQuestion = { asked_ms: number | null; progressed: number };
+
+export function backgroundQuestion(question: PendingQuestion, now: number) {
+	const at = question.asked_ms;
+	return question.progressed === 1 && typeof at === "number" && at > 0 && now - at >= 30 * 60_000;
+}
 
 type QuestionPayload = {
 	type?: string; role?: string; name?: string; arguments?: string; output?: string;
@@ -54,9 +70,14 @@ function parse(text?: string) {
 /** Short-tail fallback for synchronous input, older schemas and lagging projections. */
 export class RolloutQuestions {
 	private sync = new Set<string>();
-	private asyncCalls = new Map<string, Set<number>>();
+	private asyncCalls = new Map<string, PendingQuestion & { indexes: Set<number> }>();
 
-	get pending() { return this.sync.size > 0 || this.asyncCalls.size > 0; }
+	state(now: number) {
+		if (this.sync.size) return "prompt";
+		const pending = [...this.asyncCalls.values()];
+		if (pending.some(q => !backgroundQuestion(q, now))) return "prompt";
+		if (pending.length) return "background";
+	}
 
 	clear() {
 		this.sync.clear();
@@ -66,17 +87,23 @@ export class RolloutQuestions {
 	private answer(call: string, index: number) {
 		const pending = this.asyncCalls.get(call);
 		if (!pending) return;
-		pending.delete(index);
-		if (!pending.size) this.asyncCalls.delete(call);
+		pending.indexes.delete(index);
+		if (!pending.indexes.size) this.asyncCalls.delete(call);
 	}
 
-	observe(p: QuestionPayload, call: string | undefined, current: boolean) {
-		if (p.type === "function_call" && current && call) {
+	observe(p: QuestionPayload, call: string | undefined, at?: number) {
+		if (at && (p.type === "custom_tool_call" || p.type === "mcp_tool_call" ||
+			(p.type === "function_call" && !p.inputMode && !p.name?.startsWith("request_user_input")))) {
+			for (const q of this.asyncCalls.values()) q.progressed = 1;
+		}
+		if (p.type === "function_call" && at && call) {
 			if (p.inputMode === "sync" || p.name === "request_user_input") this.sync.add(call);
 			if (p.inputMode === "async" || p.name === "request_user_input_async") {
 				const count = p.questionCount ?? parse(p.arguments)?.questions?.length;
 				if (Number.isInteger(count) && count > 0 && count <= 128) {
-					this.asyncCalls.set(call, new Set(Array.from({ length: count }, (_, i) => i)));
+					this.asyncCalls.set(call, {
+						asked_ms: at, progressed: 0, indexes: new Set(Array.from({ length: count }, (_, i) => i)),
+					});
 				}
 			}
 		} else if (p.type === "function_call_output" && call) {

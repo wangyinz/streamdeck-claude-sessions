@@ -62,7 +62,7 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 			detail: thread?.title || detailFromArgs(proc.args, provider) || (needsAction(tab) ? "" : cleanTabName(tab?.name)),
 			// The turn stays in progress while Codex waits on a prompt; the terminal title shows it is your turn.
 			status: needsAction(tab) ? "waiting" : thread?.status ?? statusFromTab(tab, provider),
-			inferredWait: !needsAction(tab) && thread?.inferredWait, threadId: thread?.id, activityMs: thread?.activityMs,
+			inferredWait: !needsAction(tab) && thread?.inferredWait, backgroundQuestion: thread?.backgroundQuestion, threadId: thread?.id, activityMs: thread?.activityMs,
 		});
 	}
 	const desktopIds = new Set(cliThreadIds);
@@ -74,7 +74,7 @@ async function scanSessions(report: (message: string) => void): Promise<Session[
 			sessions.push({
 				id: `codex:desktop:${thread.id}`, provider: "codex", source: "desktop", pid: agent.proc.pid,
 				tty: "", cwd: thread.cwd, project: basename(thread.cwd) || "codex", detail: thread.title,
-				status: thread.status ?? "idle", inferredWait: thread.inferredWait, threadId: thread.id, activityMs: thread.activityMs, unread: thread.unread,
+				status: thread.status ?? "idle", inferredWait: thread.inferredWait, backgroundQuestion: thread.backgroundQuestion, threadId: thread.id, activityMs: thread.activityMs, unread: thread.unread,
 			});
 		}
 	}
