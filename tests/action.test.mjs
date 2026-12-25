@@ -107,6 +107,28 @@ test("HubDeck settings, page navigation and press all refer to the same painted 
 	clearTimeout(action.debounce);
 });
 
+test("a slow tool cannot steal the waiting shortcut and focusing a session does not reset its status", async () => {
+	const slow = { ...desktop, slowMcp: true };
+	const action = setup([slow, cli]);
+	for (const key of action.actions) key.device.name = "HubDeck";
+	await action.refresh();
+	const [summary, session] = action.actions;
+	assert.match(summary.svg, /1 waiting/);
+	assert.match(summary.svg, /1 working/);
+	assert.match(session.svg, />working</);
+	await action.onKeyDown({ action: summary });
+	assert.equal(state.commands[0].args.at(-1), cli.tty);
+	await action.onKeyDown({ action: session });
+	assert.equal(state.commands[1].args.at(-1), `codex://threads/${id}`);
+	await action.refresh();
+	assert.match(session.svg, />working</);
+	state.sessions = [slow];
+	await action.refresh();
+	await action.onKeyDown({ action: summary });
+	assert.match(summary.svg, /0 waiting/);
+	assert.equal(state.commands.length, 2);
+});
+
 test("desktop-only inspector counts work without iTerm2 Automation", async () => {
 	const action = setup([desktop]);
 	await action.onSendToPlugin();

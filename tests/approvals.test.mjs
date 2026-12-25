@@ -11,7 +11,7 @@ const at = Date.parse("2026-01-01T23:59:59.000Z");
 const iso = ms => new Date(at + ms).toISOString();
 const request = (id, ms = 0) => `${iso(ms)} info [electron-message-handler] [desktop-notifications] received approval conversationId=${thread} kind=commandExecution rendererWindowFocused=false requestId=${id}\n`;
 const reply = (id, ms) => `${iso(ms)} info [host-app-server-manager] Sending server response id=${id} method=item/commandExecution/requestApproval response={"decision":"decline"}\n`;
-const active = { provider: "codex", source: "desktop", pid: 54, threadId: thread, status: "working", activityMs: at - 30000, project: "z" };
+const active = { provider: "codex", source: "desktop", pid: 54, tty: "", threadId: thread, status: "working", activityMs: at - 30000, project: "z" };
 
 test("approval survives a second request, ignores late flushes and expires if no reply is logged", () => {
 	const parse = line => approvals.approvalEvent(line.trim(), instance);
@@ -42,8 +42,10 @@ test("desktop approval overrides working only for the correct running turn; cros
 	};
 	assert.equal((await poll(1200)).status, "working");
 	await appendFile(renderer, "\n");
-	const pending = await poll(1300);
+	const pending = await poll(1300, { slowMcp: true });
 	assert.equal(pending.status, "waiting");
+	assert.equal(pending.slowMcp, false);
+	assert.match(tiles.renderSession(pending, { sessionRows: ["{activity}", "", "", ""] }, 0, 1), />waiting</);
 	assert.equal((await poll(1300, { threadId: other })).status, "working");
 	assert.equal((await poll(1300, { source: "cli" })).status, "working");
 	assert.equal((await poll(1300, { status: "done" })).status, "done");

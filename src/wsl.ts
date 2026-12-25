@@ -33,13 +33,13 @@ export function wslSessions(tasks: Task[], now = Date.now()): Session[] {
 		const reminder = task.pendingQuestion && questionReminder(task.pendingQuestion, now);
 		const wait = status !== "working" ? undefined : reminder === "prompt"
 			? "prompt" : mcpWait(records, activityMs, now);
-		const waiting = wait === "prompt" || wait === "inferred";
+		const waiting = wait === "prompt";
 		return [{
 			id: `codex:desktop:${threadId}`, provider: "codex", source: "desktop", pid: 0, tty: "", threadId,
 			cwd: task.cwd, project: posix.basename(task.cwd) || "codex", detail: task.title || "",
 			status: waiting ? "waiting" : status === "done" && task.unread === false ? "idle" : status,
 			backgroundQuestion: status === "working" && !waiting && (reminder ?? wait) === "background",
-			inferredWait: wait === "inferred", activityMs,
+			slowMcp: wait === "slow", activityMs,
 			unread: task.unread === true,
 		}];
 	});

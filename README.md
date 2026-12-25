@@ -2,7 +2,7 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.11 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
+[Download 0.3.12 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
 ## Install
 
@@ -26,15 +26,15 @@ Choose up to four lines in any order. Select **Hide line** to enlarge and recent
 
 | Layout | Available fields | Example |
 | --- | --- | --- |
-| Summary | `{total} {waiting} {working} {done} {idle} {projects} {hidden} {page} {pages}` | `{waiting} waiting` |
+| Summary | `{total} {waiting} {working} {done} {idle} {slow} {projects} {hidden} {page} {pages}` | `{waiting} waiting` |
 | Agent counts | `{claude} {codex} {cli} {app}` (CLI and app counts are Codex only) | `C{claude} X{codex}` |
-| Session | `{agent} {provider} {source} {project} {title} {status} {pid} {terminal} {thread} {index} {total}` | `#{index} {project}` |
+| Session | `{agent} {provider} {source} {project} {title} {status} {activity} {pid} {terminal} {thread} {index} {total}` | `#{index} {project}` |
 
 **Press:** HubDeck's automatic summary cycles pages if there is overflow, or focuses the first waiting session. A lone Elgato summary opens the bundled profile; the deck summary returns to the previous profile. You can override these actions or disable them. Profile switching requires an Elgato host with the profile installed. Session keys always revalidate the displayed ID before navigating.
 
 ## What counts as active
 
-1. **Waiting** (green): an explicit input or approval signal such as an Action Required terminal title. Confirmed prompts take priority over inferred waits, then running tasks.
+1. **Waiting** (green): an explicit input or approval signal such as an Action Required terminal title. Only requests with a prompt signal count as waiting or move ahead of running tasks.
 2. **Working** (amber): a turn in progress, spinner or terminal activity. An open Codex desktop approval overrides this status when its notification is available.
 3. **Done** (blue): a completed turn, final answer or Claude's ready glyph, never counted as a request for input. The glyph alone cannot prove a permission prompt.
 4. **Idle** (grey): no active signal, stopped turns, or already-read/scheduled completions.
@@ -45,7 +45,9 @@ Codex desktop can keep a turn marked as running throughout an approval. The plug
 
 Delivery is not an answer. Replies are matched by call ID and question index. The plugin reads the latest open question's time, progress and compaction flags from the active turn, never returning question or answer text. When history is unavailable, it uses recent rollout events. An unknown question time or no subsequent work keeps the normal reminder.
 
-**MCP tools:** Codex desktop on macOS and Windows, linked native Codex CLI sessions, and desktop tasks in running WSL distributions share the same rules. An explicit approval or input request shows **waiting** immediately. A recognized MCP call without a result or progress for eight seconds shows **waiting?** for up to ten minutes. The question mark is intentional: a slow tool can look like a prompt. Both states count toward the summary, with confirmed requests first. Progress resets the timer; the matching result or a turn boundary clears the wait.
+**MCP tools:** A slow call stays **working**. Its duration alone cannot move it to the front, increase the waiting count or make it the target of the waiting shortcut. Explicit questions and approval notices still show **waiting** on macOS, Windows and WSL.
+
+For a separate latency hint, choose **Status + slow MCP** (`{activity}`) instead of **Status** on a session line, or **Slow MCP sessions** (`{slow}`) on a summary line. After eight seconds without a result or progress, the optional field shows **slow MCP** in amber for up to ten minutes. This can help when a tool shows a permission dialog but Codex records no request. New progress restarts the timer and a result or turn boundary clears it.
 
 The plugin recognizes MCP names and namespaces, direct code-mode tool invocations, Computer Use state wrappers, and structured MCP lifecycle events. It cannot infer a hidden tool that leaves no recognizable marker. It inspects up to 64 KiB of the active native rollout. The WSL probe filters its 256 KiB tail locally and sends at most 128 lifecycle markers with timestamps and per-scan aliases, not tool arguments, names or results. Windows desktop prompts are matched to WSL tasks by thread ID, not Linux PID. Tool code is never executed, saved or logged.
 

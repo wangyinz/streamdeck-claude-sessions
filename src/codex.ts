@@ -35,7 +35,7 @@ function turnKeys(id: string, rollouts: (string | undefined)[]): string[] {
 	}
 	return [...keys];
 }
-export type CodexThread = { id: string; cwd: string; title: string; status?: SessionStatus; inferredWait?: boolean; backgroundQuestion?: boolean; activityMs?: number; unread?: boolean };
+export type CodexThread = { id: string; cwd: string; title: string; status?: SessionStatus; slowMcp?: boolean; backgroundQuestion?: boolean; activityMs?: number; unread?: boolean };
 type Metadata = { id: string; cwd: string; title: string; source: unknown; archived?: number; rollout_path?: string; recency_ms?: number };
 
 /** Only files held open by a live Codex process count; never enumerate saved conversation history. */
@@ -285,12 +285,12 @@ export async function readCodexThreads(refs: CodexReference[], report: (message:
 				try {
 					wait = await rolloutWait(rollout, ref.id, activity.get(ref.id));
 					if (wait === "background" && !reminders.has(ref.id)) reminders.set(ref.id, wait);
-					if (wait === "prompt" || wait === "inferred") status = "waiting";
+					if (wait === "prompt") status = "waiting";
 				} catch { /* A missing or rotating segment must not hide the running task. */ }
 			}
 			result.set(ref.id, { id: ref.id, cwd: meta.cwd, title: meta.title, status,
 				...(status === "working" && reminders.get(ref.id) === "background" ? { backgroundQuestion: true } : {}),
-				...(wait === "inferred" ? { inferredWait: true } : {}), ...(activityMs ? { activityMs } : {}), ...(unread.has(ref.id) ? { unread: true } : {}) });
+				...(wait === "slow" ? { slowMcp: true } : {}), ...(activityMs ? { activityMs } : {}), ...(unread.has(ref.id) ? { unread: true } : {}) });
 		}));
 	}));
 	return result;

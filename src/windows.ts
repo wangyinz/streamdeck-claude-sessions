@@ -99,7 +99,7 @@ export async function windowsSessions(rows: WinProcess[], owners: Owner[], threa
 			windowPid: window?.pid, tty: window?.name.replace(/\.exe$/i, "") ?? "", cwd,
 			project: win32.basename(cwd) || provider,
 			detail: thread?.title || metadata.name || detailFromArgs(proc.args, provider),
-			status: thread?.status ?? metadata.status ?? "idle", inferredWait: thread?.inferredWait, backgroundQuestion: thread?.backgroundQuestion, threadId, activityMs: thread?.activityMs,
+			status: thread?.status ?? metadata.status ?? "idle", slowMcp: thread?.slowMcp, backgroundQuestion: thread?.backgroundQuestion, threadId, activityMs: thread?.activityMs,
 		});
 	}
 	// A foreground Windows Terminal title belongs to one tab. Never apply it to several sessions.
@@ -112,7 +112,7 @@ export async function windowsSessions(rows: WinProcess[], owners: Owner[], threa
 		}
 		const tab = { name: win.title || "", processing: false };
 		const status = statusFromTab(tab, session.provider);
-		if (needsAction(tab)) session.inferredWait = false;
+		if (needsAction(tab)) session.slowMcp = false;
 		if (needsAction(tab) || status !== "idle" && session.status === "idle") session.status = status;
 		if (!session.detail && !needsAction(tab)) session.detail = cleanTabName(tab.name);
 	}
@@ -123,7 +123,7 @@ export async function windowsSessions(rows: WinProcess[], owners: Owner[], threa
 		result.push({
 			id: `codex:desktop:${id}`, provider: "codex", source: "desktop", pid,
 			tty: "", cwd: thread.cwd, project: win32.basename(thread.cwd) || "codex", detail: thread.title,
-			status: thread.status ?? "idle", inferredWait: thread.inferredWait, backgroundQuestion: thread.backgroundQuestion, threadId: id, activityMs: thread.activityMs, unread: thread.unread,
+			status: thread.status ?? "idle", slowMcp: thread.slowMcp, backgroundQuestion: thread.backgroundQuestion, threadId: id, activityMs: thread.activityMs, unread: thread.unread,
 		});
 	}
 	return visibleSessions(result);
@@ -160,7 +160,7 @@ export async function mergeWindowsSessions(native: Session[], wsl: Session[], pr
 		if (!existing) merged.set(task.id, task);
 		else if (existing.status === "working" && task.status === "waiting" && (task.activityMs ?? 0) >= (existing.activityMs ?? 0)) {
 			existing.status = task.status;
-			existing.inferredWait = task.inferredWait;
+			existing.slowMcp = task.slowMcp;
 		}
 	}
 	const sessions = [...merged.values()];

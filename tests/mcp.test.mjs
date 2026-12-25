@@ -19,7 +19,7 @@ test("unresolved MCP calls are provider-independent and paired by ID, including 
 		event("mcp_tool_call_begin", { call_id: "a" }),
 		event("item_started", { item: { type: "mcpToolCall", id: "a" } }),
 	]) {
-		assert.equal(wait(item, output("b")), "inferred");
+		assert.equal(wait(item, output("b")), "slow");
 		assert.equal(wait(item, output("a")), undefined);
 		assert.equal(wait(item, event("turn_complete")), undefined);
 	}
@@ -27,32 +27,38 @@ test("unresolved MCP calls are provider-independent and paired by ID, including 
 	assert.equal(wait(call("mcp__files__list", { call_id: "" })), undefined);
 });
 
-test("progress postpones the inference and an explicit prompt does not wait for the timeout", () => {
+test("progress resets the latency hint and an explicit prompt does not wait for the timeout", () => {
 	const begin = event("mcp_tool_call_begin", { call_id: "a" });
 	const progress = event("mcp_tool_call_progress", { call_id: "a" }, 1000);
 	const prompt = event("elicitation_request", { server_name: "calendar", id: 0 }, 500);
 	const end = event("mcp_tool_call_end", { call_id: "a" }, 100);
 	assert.equal(wait(begin, progress), undefined);
+	assert.equal(wait(event("mcp_tool_call_progress", { call_id: "orphan" })), undefined);
 	assert.equal(wait(begin, progress, prompt), "prompt");
 	assert.equal(wait(begin, prompt, event("elicitation_response", { server_name: "other", id: 0 })), "prompt");
 	assert.equal(wait(begin, prompt, end), undefined);
 	assert.equal(wait(begin, prompt, event("elicitation_response", { server_name: "calendar", id: 0 })), undefined);
-	assert.equal(wait(begin, event("mcp_tool_call_begin", { call_id: "b" }), end), "inferred");
+	assert.equal(wait(begin, event("mcp_tool_call_begin", { call_id: "b" }), end), "slow");
 });
 
-test("native and redacted WSL markers use the same timing and confirmed waits sort before estimates", () => {
+test("a slow WSL tool stays working and only an explicit signal moves it into waiting", () => {
 	const task = { id, cwd: "/demo", activityMs: now - 60000 };
 	const records = [event("turn_started", {}, 60000), call(undefined, { mcp: true })];
-	const [estimated] = wsl.wslSessions([{ ...task, records }], now);
-	assert.equal(estimated.status, "waiting");
-	assert.equal(estimated.inferredWait, true);
+	const [busy] = wsl.wslSessions([{ ...task, records }], now);
+	assert.equal(busy.status, "working");
+	assert.equal(busy.slowMcp, true);
 	const [confirmed] = wsl.wslSessions([{ ...task, records: [...records, event("elicitation_request", { id: 4 }, 50)] }], now);
 	assert.equal(confirmed.status, "waiting");
-	assert.equal(confirmed.inferredWait, false);
-	assert.equal(sessions.visibleSessions([estimated, confirmed])[0], confirmed);
-	assert.match(tiles.renderSession(estimated, {}, 0, 1), />waiting\?</);
+	assert.equal(confirmed.slowMcp, false);
+	const normal = { ...busy, slowMcp: false, activityMs: now };
+	assert.deepEqual(sessions.visibleSessions([busy, normal, confirmed]), [confirmed, normal, busy]);
+	assert.match(tiles.renderSession(busy, {}, 0, 1), />working</);
+	assert.match(tiles.renderSession(busy, { sessionRows: ["{activity}", "", "", ""] }, 0, 1), />slow MCP</);
 	assert.match(tiles.renderSession(confirmed, {}, 0, 1), />waiting</);
-	assert.match(tiles.renderSummary([estimated, confirmed], {}, tiles.layout([{}], 2)), /2 waiting/);
+	const summary = tiles.renderSummary([busy, confirmed], { summaryRows: ["{waiting} waiting", "{working} working", "{slow} slow MCP", ""] }, tiles.layout([{}, {}], 2));
+	assert.match(summary, /1 waiting/);
+	assert.match(summary, /1 working/);
+	assert.match(summary, /1 slow MCP/);
 	assert.equal(wsl.wslSessions([{ ...task, records: [...records, output("a")] }], now)[0].status, "working");
 	assert.equal(wsl.wslSessions([{ ...task, records: [...records, event("turn_complete")] }], now)[0].status, "done");
 });

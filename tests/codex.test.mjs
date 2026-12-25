@@ -125,11 +125,11 @@ const accessCall = (at, input = edgeCode) => ({
 });
 const accessReply = (call_id) => ({ type: "response_item", payload: { type: "custom_tool_call_output", call_id } });
 
-test("an outstanding Edge access call waits after the grace period, until its own output or the turn ends", () => {
+test("an outstanding Edge access call reports latency after the grace period, until its own output or the turn ends", () => {
 	const at = Date.now();
 	const call = accessCall(at);
 	const check = (...records) => !!mcp.mcpWait([call, ...records], at, at + 30000);
-	assert.equal(mcp.mcpWait([accessCall(at, 'await eval(load("sky"))("await sky.get_app_state({app:other})")')], at, at + 30000), "inferred");
+	assert.equal(mcp.mcpWait([accessCall(at, 'await eval(load("sky"))("await sky.get_app_state({app:other})")')], at, at + 30000), "slow");
 	assert.equal(!!mcp.mcpWait([call], at, at + 3000), false);
 	assert.equal(check(accessReply("unrelated")), true);
 	assert.equal(check(accessReply("edge-check")), false);
@@ -152,7 +152,7 @@ test("slow commands, app listings, navigation and message text are not MCP calls
 	assert.equal(!!mcp.mcpWait([{ type: "response_item", payload: { type: "message", content: edgeCode } }], 0, now), false);
 });
 
-test("a running desktop turn uses only its own segment tail and returns to working after the reply", { skip: process.platform !== "darwin" }, async t => {
+test("a slow tool in a live segment does not block the turn; its hint clears on reply", { skip: process.platform !== "darwin" }, async t => {
 	const home = await mkdtemp(join(tmpdir(), "desktop-edge-"));
 	t.after(() => rm(home, { recursive: true, force: true }));
 	const dir = join(home, "sessions", "2026");
@@ -168,10 +168,14 @@ test("a running desktop turn uses only its own segment tail and returns to worki
 		accessCall(now - 30000, 'await tools.mcp__node_repl__js({code: `await sky.get_app_state({ app: "Microsoft Edge" })`})'),
 	];
 	const write = async () => writeFile(rollout, lines.map(l => JSON.stringify(l)).join("\n") + "\n");
-	const status = async () => (await c.readCodexThreads([{ id, home, rollout }])).get(id)?.status;
+	const scan = async () => (await c.readCodexThreads([{ id, home, rollout }])).get(id);
 	await write();
-	assert.equal(await status(), "waiting");
+	const busy = await scan();
+	assert.equal(busy.status, "working");
+	assert.equal(busy.slowMcp, true);
 	lines.push(accessReply("edge-check"));
 	await write();
-	assert.equal(await status(), "working");
+	const resumed = await scan();
+	assert.equal(resumed.status, "working");
+	assert.equal(resumed.slowMcp, undefined);
 });

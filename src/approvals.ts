@@ -94,7 +94,7 @@ async function readEvents({ path, instance }: Log, now: number): Promise<Event[]
 
 /** Decorate only the active desktop turn whose app-server parent owns this log set. */
 export async function applyDesktopApprovals(sessions: Session[], parents: Map<number, number>, now = Date.now(), roots = logRoots(), wslHosts: number[] = []): Promise<void> {
-	const running = sessions.filter(s => s.source === "desktop" && s.provider === "codex" && (s.status === "working" || s.inferredWait) && s.threadId);
+	const running = sessions.filter(s => s.source === "desktop" && s.provider === "codex" && s.status === "working" && s.threadId);
 	if (!running.length) { cursors.clear(); return; }
 	const dates = [now, now - 86400000];
 	const logs = (await Promise.all(roots.flatMap(root => dates.map(day => logFiles(root, day))))).flat();
@@ -124,7 +124,7 @@ export async function applyDesktopApprovals(sessions: Session[], parents: Map<nu
 			const since = instance && byInstance.get(instance)?.get(session.threadId!);
 			if (since && since >= (session.activityMs ?? 0)) {
 				session.status = "waiting";
-				session.inferredWait = false;
+				session.slowMcp = false;
 				break;
 			}
 		}

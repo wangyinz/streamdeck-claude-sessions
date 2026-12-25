@@ -12,11 +12,11 @@ export const summaryFields = {
 	"{done} done · {idle} idle": "Done + idle", "{done} done": "Done",
 	"{idle} idle": "Idle", "{claude} Claude": "Claude Code", "{codex} Codex": "All Codex",
 	"{cli} CLI": "Codex CLI", "{app} app": "Codex desktop", "{projects} projects": "Projects",
-	"{hidden} hidden": "Off this page", "Page {page}/{pages}": "Page number", "": "Hide line",
+	"{slow} slow MCP": "Slow MCP sessions", "{hidden} hidden": "Off this page", "Page {page}/{pages}": "Page number", "": "Hide line",
 };
 export const sessionFields = {
 	"{agent}": "Agent", "{project}": "Project", "{title}": "Session title", "{status}": "Status",
-	"{provider}": "Provider", "{source}": "CLI or desktop", "PID {pid}": "Process ID", "{terminal}": "Terminal",
+	"{activity}": "Status + slow MCP", "{provider}": "Provider", "{source}": "CLI or desktop", "PID {pid}": "Process ID", "{terminal}": "Terminal",
 	"{thread}": "Short thread ID", "#{index} / {total}": "Session number", "": "Hide line",
 };
 
@@ -60,6 +60,7 @@ export function renderSummary(sessions: Session[], settings: TileSettings, plan:
 	const claude = sessions.filter(s => s.provider === "claude").length;
 	const app = sessions.filter(s => s.source === "desktop").length;
 	const values = {
+		slow: sessions.filter(s => s.status === "working" && s.slowMcp).length,
 		total: sessions.length, working, waiting, done: count("done"), idle: count("idle"), claude, app,
 		codex: sessions.length - claude, cli: sessions.length - claude - app,
 		projects: new Set(sessions.map(s => s.cwd || s.project)).size,
@@ -75,13 +76,14 @@ export function renderSummary(sessions: Session[], settings: TileSettings, plan:
 export function renderSession(s: Session | undefined, settings: TileSettings, index: number, total: number): string {
 	if (!s) return card([{ text: "empty", color: "#647286" }], "#263344", -1);
 	const agent = s.provider === "claude" ? "CLAUDE" : s.source === "desktop" ? "CODEX APP" : "CODEX CLI";
+	const status = s.status === "working" && s.backgroundQuestion ? "working ?" : labels[s.status];
 	const values = {
 		agent, provider: s.provider === "claude" ? "Claude" : "Codex", source: s.source === "desktop" ? "App" : "CLI",
-		project: s.project, title: s.detail || (s.pid ? `pid ${s.pid}` : s.project), status: s.status === "waiting" && s.inferredWait ? "waiting?"
-			: s.status === "working" && s.backgroundQuestion ? "working ?" : labels[s.status], pid: s.pid || "",
+		project: s.project, title: s.detail || (s.pid ? `pid ${s.pid}` : s.project), status, pid: s.pid || "",
+		activity: s.status === "working" && s.slowMcp && !s.backgroundQuestion ? "slow MCP" : status,
 		thread: s.threadId?.slice(0, 8) ?? "—", terminal: s.tty.replace(/^\/dev\//, "") || "—", index: index + 1, total,
 	};
-	const accents = { agent: s.provider === "claude" ? "#efb998" : "#8ee3ce", status: colors[s.status], title: "#c5d4e9" };
+	const accents = { agent: s.provider === "claude" ? "#efb998" : "#8ee3ce", status: colors[s.status], activity: colors[s.status], title: "#c5d4e9" };
 	const lines = format(rowsFor(settings, false), values, accents);
 	return card(lines, colors[s.status], lines.length > 1 ? 1 : 0);
 }

@@ -1,8 +1,9 @@
 import { RolloutQuestions } from "./questions";
 
 // Full rollouts and the WSL helper's redacted markers use the same lifecycle.
-export type McpWait = "prompt" | "inferred" | "background";
-const GRACE_MS = 8_000;
+export type McpWait = "prompt" | "slow" | "background";
+// Latency is a diagnostic only. It never authorizes treating the turn as blocked.
+const SLOW_MS = 8_000;
 const EXPIRY_MS = 10 * 60_000;
 
 type Payload = {
@@ -77,12 +78,12 @@ export function mcpWait(records: unknown[], started = 0, now = Date.now()): McpW
 		// "completed" on a function call may just mean the arguments finished streaming.
 		const opened = event ? p.type === "mcp_tool_call_begin" || (p.type === "item_started" && isMcpItem(p.item))
 			: p.type === "mcp_tool_call" || (["function_call", "custom_tool_call"].includes(p.type) && isMcpCall(p));
-		if (opened || (event && p.type === "mcp_tool_call_progress")) calls.set(id, at);
+		if (opened || (event && p.type === "mcp_tool_call_progress" && calls.has(id))) calls.set(id, at);
 	}
 	const question = questions.state(now);
 	if (question === "prompt" || prompts.size) return "prompt";
+	if (question === "background") return question;
 	for (const at of calls.values()) {
-		if (now - at >= GRACE_MS && now - at < EXPIRY_MS) return "inferred";
+		if (now - at >= SLOW_MS && now - at < EXPIRY_MS) return "slow";
 	}
-	return question;
 }

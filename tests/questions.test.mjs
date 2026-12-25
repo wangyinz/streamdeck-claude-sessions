@@ -63,7 +63,7 @@ test("live questions outlast the rollout tail; isolate segments, turns, unrelate
 	answer(94, reply(0));
 	const pending = await scan();
 	assert.equal(pending.status, "waiting");
-	assert.equal(pending.inferredWait, undefined);
+	assert.equal(pending.slowMcp, undefined);
 	assert.match(tiles.renderSummary([pending], {}, tiles.layout([{}], 1)), /1 waiting/);
 	answer(3001, reply(1));
 	assert.equal((await scan()).status, "working");

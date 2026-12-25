@@ -32,7 +32,9 @@ test("native PowerShell snapshot, ownership query and read-only task metadata", 
 	const record = payload => JSON.stringify({ type: "response_item", timestamp: new Date(Date.now() - 30000).toISOString(), payload }) + "\n";
 	writeFileSync(rollout, record({ type: "function_call", namespace: "mcp__calendar", name: "add", call_id: "a" }));
 	const scan = async () => (await codex.readCodexThreads([{ id, home: directory, rollout }])).get(id);
-	assert.equal((await scan()).status, "waiting");
+	const busy = await scan();
+	assert.equal(busy.status, "working");
+	assert.equal(busy.slowMcp, true);
 	appendFileSync(rollout, record({ type: "function_call_output", call_id: "a" }));
 	assert.equal((await scan()).status, "working");
 });

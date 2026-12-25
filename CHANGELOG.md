@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.12
+
+- Keep slow MCP calls in working status unless Codex reports a question or approval. Elapsed time no longer changes key order, waiting totals or the waiting shortcut.
+- Add optional Status + slow MCP and Slow MCP sessions fields for latency hints.
+
 ## 0.3.11
 
 - Clear the background question mark after context compaction or two hours, while keeping the initial 30-minute reminder and genuine blocking requests.
