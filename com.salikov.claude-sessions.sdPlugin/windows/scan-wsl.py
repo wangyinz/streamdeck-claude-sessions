@@ -18,6 +18,11 @@ HISTORY = re.compile(r"thread_history_(\d+)\.sqlite")
 TAIL_BYTES = 256 * 1024
 SQL_BATCH_SIZE = 256
 MAX_TASKS = 32
+TURN_STATUSES = {
+    "inProgress", "in_progress", "completed", "interrupted", "failed", "aborted",
+    "waitingForInput", "waiting_for_input", "waitingForApproval", "waiting_for_approval",
+    "waitingOnApproval", "waitingOnUserInput",
+}
 
 
 def held(path):
@@ -164,12 +169,10 @@ def read_db(database):
     return sqlite3.connect(uri, uri=True, timeout=0.2)
 
 
-def pending_questions(home, active, query):
-    if not query:
-        return {}
+def turn_history(home, active, question_query, turn_query):
     databases = [(int(match[1]), path) for path in home.iterdir() if (match := HISTORY.fullmatch(path.name))]
-    if not databases:
-        return {}
+    if not databases or not (question_query or turn_query):
+        return {}, {}
     targets = []
     for row in active:
         task = row["id"]
@@ -179,18 +182,28 @@ def pending_questions(home, active, query):
         prefix, _, segment = filename.removesuffix(".jsonl").rpartition("_")
         if prefix.endswith("-" + task) and UUID.fullmatch(segment):
             targets.append((task, segment))
+    params = {"targets": json.dumps(targets)}
+    turns, pending = {}, {}
     try:
         with closing(read_db(max(databases)[1])) as db:
-            columns = {row[1] for row in db.execute("PRAGMA table_info(thread_items)")}
-            if "created_at_ms" not in columns:
-                query = query.replace("i.created_at_ms", "NULL")
-            return {task: {"asked_ms": asked, "progressed": progressed, "compacted": compacted}
-                    for task, asked, progressed, compacted in db.execute(query, {"targets": json.dumps(targets)})}
+            if turn_query:
+                try:
+                    turns = {task: status for task, status in db.execute(turn_query, params)
+                             if status in TURN_STATUSES}
+                except sqlite3.Error:
+                    pass  # An older history schema may only support rollout markers.
+            if question_query:
+                columns = {row[1] for row in db.execute("PRAGMA table_info(thread_items)")}
+                if "created_at_ms" not in columns:
+                    question_query = question_query.replace("i.created_at_ms", "NULL")
+                pending = {task: {"asked_ms": asked, "progressed": progressed, "compacted": compacted}
+                           for task, asked, progressed, compacted in db.execute(question_query, params)}
     except (OSError, sqlite3.Error):
-        return {}  # Older schemas still have rollout markers.
+        pass  # Keep any turn status even when question history is unavailable.
+    return turns, pending
 
 
-def scan(home, question_query=""):
+def scan(home, question_query="", turn_query=""):
     lock_dir = home / "thread-writer-locks"
     if not lock_dir.is_dir():
         return []
@@ -243,7 +256,7 @@ def scan(home, question_query=""):
                 WHERE thread_id IN ({params})
             """, ids))
 
-    pending = pending_questions(home, active, question_query)
+    turns, pending = turn_history(home, active, question_query, turn_query)
     result = []
     for row in active:
         if not held(candidates[row["id"]]):
@@ -254,6 +267,8 @@ def scan(home, question_query=""):
             lifecycle = []
         item = {"id": row["id"], "cwd": row["cwd"], "title": (row["title"] or "")[:1024],
                 "activityMs": row["recency"], "records": lifecycle}
+        if row["id"] in turns:
+            item["turnStatus"] = turns[row["id"]]
         if row["id"] in pending:
             item["pendingQuestion"] = pending[row["id"]]
         if row["id"] in receipts:
@@ -266,6 +281,6 @@ if __name__ == "__main__":
     signal.alarm(3)
     try:
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
-        print(json.dumps(scan(home, sys.argv[1] if len(sys.argv) > 1 else "")))
+        print(json.dumps(scan(home, *sys.argv[1:3])))
     except (OSError, sqlite3.Error):
         sys.exit(1)

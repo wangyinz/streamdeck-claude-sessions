@@ -115,4 +115,24 @@ with tempfile.TemporaryDirectory() as temporary:
             db.execute("INSERT INTO thread_items VALUES (?,'active','contextCompaction',4003,'{}',1767225601000)", (ids[0],))
             db.commit()
             compacted = probe()
-        print(json.dumps([before, prompt, resumed, delivered, answered, long_wait, long_answered, background, compacted]))
+
+            # A task migrated from Windows can retain a rollout outside CODEX_HOME/sessions.
+            # Confirm the more recent segmented history wins without opening that rollout.
+            segment = "30000000-1111-2222-3333-444444444444"
+            outside = home / f"rollout-2026-01-01T00-00-00-{ids[0]}_{segment}.jsonl"
+            outside.write_text('{"type":"event_msg","payload":{"type":"task_complete","text":"private"}}\n')
+            with sqlite3.connect(home / "state_5.sqlite") as state:
+                state.execute("UPDATE threads SET rollout_path=? WHERE id=?", (str(outside), ids[0]))
+            db.execute("DROP TABLE thread_items")
+            db.execute("UPDATE thread_turns SET status='completed'")
+            db.execute("INSERT INTO thread_turns VALUES (?,'new','inProgress',5000)", (segment,))
+            db.commit()
+            missing_rollout = probe()
+            assert missing_rollout["records"] == []
+            assert missing_rollout["turnStatus"] == "inProgress"
+            db.execute("UPDATE thread_turns SET status='completed' WHERE thread_id=?", (segment,))
+            db.commit()
+            read_turn = probe()
+            assert read_turn["turnStatus"] == "completed"
+        print(json.dumps([before, prompt, resumed, delivered, answered, long_wait, long_answered, background,
+                          compacted, missing_rollout, read_turn]))

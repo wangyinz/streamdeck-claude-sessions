@@ -2,16 +2,16 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import { promisify } from "node:util";
-import { PENDING_QUESTIONS, questionReminder, type PendingQuestion } from "./questions";
+import { LATEST_TURNS, PENDING_QUESTIONS, questionReminder, type PendingQuestion } from "./questions";
 import { mcpWait } from "./mcp";
-import { rolloutStatus } from "./codex";
+import { rolloutStatus, turnStatus } from "./codex";
 import { UUID, type Session } from "./sessions";
 
 const exec = promisify(execFile);
 
 type Task = {
 	id?: string; cwd?: string; title?: string; activityMs?: number;
-	unread?: boolean; records?: unknown[]; pendingQuestion?: PendingQuestion;
+	unread?: boolean; records?: unknown[]; turnStatus?: string; pendingQuestion?: PendingQuestion;
 };
 
 export function runningDistros(raw: Buffer): string[] {
@@ -29,7 +29,7 @@ export function wslSessions(tasks: Task[], now = Date.now()): Session[] {
 		const threadId = task.id.toLowerCase();
 		const records = Array.isArray(task.records) ? task.records : [];
 		const activityMs = typeof task.activityMs === "number" ? task.activityMs : undefined;
-		const status = rolloutStatus(records) ?? (task.pendingQuestion ? "working" : "idle");
+		const status = rolloutStatus(records) ?? turnStatus(task.turnStatus ?? "") ?? (task.pendingQuestion ? "working" : "idle");
 		const reminder = task.pendingQuestion && questionReminder(task.pendingQuestion, now);
 		const wait = status !== "working" ? undefined : reminder === "prompt"
 			? "prompt" : mcpWait(records, activityMs, now);
@@ -57,7 +57,7 @@ export async function scanWsl(system: string, helper: string, report: (message: 
 	const script = await readFile(win32.join(helper, "scan-wsl.py"), "utf8");
 	return (await Promise.all(distros.map(async distro => {
 		try {
-			const { stdout } = await exec(wsl, ["--distribution", distro, "--exec", "/usr/bin/python3", "-I", "-c", script, PENDING_QUESTIONS], options);
+			const { stdout } = await exec(wsl, ["--distribution", distro, "--exec", "/usr/bin/python3", "-I", "-c", script, PENDING_QUESTIONS, LATEST_TURNS], options);
 			const tasks: unknown = JSON.parse(stdout.trim());
 			return Array.isArray(tasks) ? wslSessions(tasks.slice(0, 32)) : [];
 		} catch {

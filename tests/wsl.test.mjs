@@ -25,15 +25,31 @@ test("maps WSL metadata to a focusable Codex desktop tile", () => {
 	assert.equal(wsl.wslSessions([{ ...task, id: "invalid" }]).length, 0);
 });
 
+test("uses turn history when the rollout has no status", () => {
+	const task = { id, cwd: "/home/example/my-project", records: [] };
+	const [active, read, unread, unknown] = wsl.wslSessions([
+		{ ...task, turnStatus: "inProgress", unread: false },
+		{ ...task, turnStatus: "completed", unread: false },
+		{ ...task, turnStatus: "completed", unread: true },
+		{ ...task, turnStatus: "unknown" },
+	]);
+	assert.deepEqual([active.status, read.status, unread.status, unknown.status], ["working", "idle", "done", "idle"]);
+
+	const started = { type: "event_msg", payload: { type: "task_started" } };
+	const completed = { type: "event_msg", payload: { type: "task_complete" } };
+	assert.equal(wsl.wslSessions([{ ...task, turnStatus: "completed", records: [started] }])[0].status, "working");
+	assert.equal(wsl.wslSessions([{ ...task, turnStatus: "inProgress", records: [completed] }])[0].status, "done");
+});
+
 test("the WSL probe emits live desktop tasks only", { skip: process.platform === "win32" }, () => {
 	const root = fileURLToPath(new URL("../", import.meta.url));
 	const probe = fileURLToPath(new URL("../com.salikov.claude-sessions.sdPlugin/windows/scan-wsl.py", import.meta.url));
-	const result = spawnSync(process.platform === "linux" ? "/usr/bin/python3" : "python3", ["-I", "tests/wsl-probe.py", probe, questions.PENDING_QUESTIONS], { cwd: root, encoding: "utf8", timeout: 5000 });
+	const result = spawnSync(process.platform === "linux" ? "/usr/bin/python3" : "python3", ["-I", "tests/wsl-probe.py", probe, questions.PENDING_QUESTIONS, questions.LATEST_TURNS], { cwd: root, encoding: "utf8", timeout: 5000 });
 	assert.equal(result.status, 0, result.stderr || result.error?.message);
 	const now = Date.parse("2026-01-01T00:00:20Z");
 	const states = JSON.parse(result.stdout).map(task => wsl.wslSessions([task], now)[0]);
-	assert.deepEqual(states.map(s => s.status), ["working", "waiting", "working", "waiting", "working", "waiting", "working", "working", "working"]);
-	assert.deepEqual(states.map(s => s.slowMcp), [true, false, false, false, false, false, false, false, false]);
-	assert.equal(states.at(-2).backgroundQuestion, true);
-	assert.equal(states.at(-1).backgroundQuestion, false);
+	assert.deepEqual(states.map(s => s.status), ["working", "waiting", "working", "waiting", "working", "waiting", "working", "working", "working", "working", "idle"]);
+	assert.deepEqual(states.map(s => s.slowMcp), [true, false, false, false, false, false, false, false, false, false, false]);
+	assert.equal(states.at(-4).backgroundQuestion, true);
+	assert.equal(states.at(-3).backgroundQuestion, false);
 });

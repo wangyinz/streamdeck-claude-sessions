@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.13
+
+- Use local turn history when a loaded WSL Codex task has no readable rollout status, including tasks whose rollout still points to a Windows directory.
+
 ## 0.3.12
 
 - Keep slow MCP calls in working status unless Codex reports a question or approval. Elapsed time no longer changes key order, waiting totals or the waiting shortcut.

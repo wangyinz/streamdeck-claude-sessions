@@ -1,6 +1,5 @@
-// One read-only query for native Codex and WSL. Bind :targets to a JSON array of
-// [task ID, thread or segment ID] pairs. Never return question text or answers.
-export const PENDING_QUESTIONS = `
+// Bind :targets to a JSON array of [task ID, thread or segment ID] pairs.
+const LATEST_TURN_CTE = `
 WITH targets AS (
 	SELECT json_extract(value, '$[0]') AS task, json_extract(value, '$[1]') AS id
 	FROM json_each(:targets)
@@ -9,7 +8,13 @@ WITH targets AS (
 		   row_number() OVER (PARTITION BY targets.task ORDER BY t.rollout_ordinal DESC) AS rank
 	FROM targets JOIN thread_turns t ON t.thread_id = targets.id
 	WHERE t.rollout_ordinal = (SELECT max(u.rollout_ordinal) FROM thread_turns u WHERE u.thread_id = t.thread_id)
-), active AS (
+)`;
+
+export const LATEST_TURNS = `${LATEST_TURN_CTE}
+SELECT task, status FROM latest WHERE rank = 1`;
+
+// Read-only query for native Codex and WSL. Never return question text or answers.
+export const PENDING_QUESTIONS = `${LATEST_TURN_CTE}, active AS (
 	SELECT * FROM latest WHERE rank = 1 AND status IN ('inProgress', 'in_progress')
 ), questions AS (
 	SELECT a.task, i.rollout_ordinal AS asked,

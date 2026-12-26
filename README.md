@@ -2,7 +2,7 @@
 
 Customizable keys for **Claude Code**, **Codex CLI** and **Codex desktop**. This is [wangyinz's fork](https://github.com/wangyinz/streamdeck-claude-sessions) of [Alexander Salikov's plugin](https://github.com/SalikovAlex/streamdeck-claude-sessions). Unofficial, not affiliated with Anthropic, OpenAI or the hardware vendors.
 
-[Download 0.3.12 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
+[Download 0.3.13 for macOS and Windows](https://github.com/wangyinz/streamdeck-claude-sessions/raw/refs/heads/main/dist/com.salikov.claude-sessions.streamDeckPlugin) · [CI](https://github.com/wangyinz/streamdeck-claude-sessions/actions) · [Changes](CHANGELOG.md)
 
 ## Install
 
@@ -15,7 +15,7 @@ The UUIDs match upstream, so this **replaces** the original rather than creating
 - **macOS 12+:** CLI title detection and navigation use iTerm2. Grant the host Automation access to iTerm if prompted. Desktop tasks do not need iTerm.
 - **Windows 10/11 (native):** use **Node 24** with HubDeck for Codex desktop SQLite support. On Node 20 only CLI discovery is supported on Windows. Requires Windows PowerShell with CIM; desktop discovery also uses Add-Type and Windows Restart Manager. The app must register `codex://` for task navigation.
 - Windows CLI titles and focus use a visible ancestor terminal window, not tab or pane selection. Use one terminal window per session. Shared or unidentified windows do not receive focus. A project comes from Claude's PID metadata when available, Codex metadata or a CLI working-directory flag. Missing metadata falls back to agent name and PID. WSL CLI processes are not scanned.
-- **Windows with Codex desktop in WSL:** the plugin checks running distributions using their default user and `/usr/bin/python3` (Python 3.9+ with SQLite). Loaded Codex desktop tasks are detected through held writer locks. WSL status uses the rollout lifecycle and read receipts when available.
+- **Windows with Codex desktop in WSL:** the plugin checks running distributions using their default user and `/usr/bin/python3` (Python 3.9+ with SQLite). Loaded Codex desktop tasks are detected through held writer locks. WSL status uses the rollout lifecycle and read receipts when available. If the rollout has no usable lifecycle markers, the latest turn in Codex’s local history supplies the status.
 - Windows desktop matching uses up to 32 UUID writer lock files under the host's `CODEX_HOME` or `%USERPROFILE%\.codex`; only files actually held by a recognized Codex process qualify. macOS discovers homes via open files. Older Codex versions without locks may work only on Mac. No history-wide search. These requirements apply to native Windows desktop discovery.
 
 ## Customize each key
